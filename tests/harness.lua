@@ -1,0 +1,220 @@
+-- HyperionPZ test harness: stubbed game API + mod loader (real file order)
+local H = {}
+_G.HyperionTest = H
+
+H.failures = 0
+function H.check(cond, msg)
+    if cond then print("PASS: " .. msg)
+    else H.failures = H.failures + 1; print("FAIL: " .. msg) end
+end
+function H.finish()
+    print(H.failures == 0 and "ALL TESTS PASSED" or ("FAILURES: " .. H.failures))
+    if H.failures > 0 then os.exit(1) end
+end
+
+H.store = {
+    lightingFps = 15, lightingQuality = 1, skybox = 1, reflections = true, fogQuality = 0,
+    corpseShadows = true, bloodDecals = 10, noLightning = false,
+    waterQuality = 0, puddles = 0, puddlesQuality = 0, precipitation = 0,
+    windEffects = true, doorEffects = true, containerOutline = true, items3d = true,
+    tieredUpdates = true, ragdolls = 20, physicsHit = true,
+    compression = true, texture2x = true, maxTex = 256, maxVehTex = 512,
+    mipmaps = true, simpleClothing = 0, simpleWeapon = false, highResPlacedItems = true,
+    searchModeEffect = 0,
+    uiFbo = true, uiFps = 20, fpsCap = 60, uncapped = false, vsync = false,
+    zoom1x = "50;75;125;150;175;200", zoom2x = "225;200;175;150;125;75;50",
+}
+H.core = { saved = 0, language = "Russian" }
+H.perf = {}
+local core, perf, store = H.core, H.perf, H.store
+
+function core:getScreenWidth() return 1920 end
+function core:getScreenHeight() return 1080 end
+function core:getOptionLanguageName() return self.language end
+function core:getKey(name) if name == "HyperionPZ" then return 66 end return 0 end
+function core:saveOptions() self.saved = self.saved + 1 end
+function core:getOptionZoomLevels1x() return store.zoom1x end
+function core:getOptionZoomLevels2x() return store.zoom2x end
+function core:setOptionZoomLevels1x(s) store.zoom1x = s end
+function core:setOptionZoomLevels2x(s) store.zoom2x = s end
+function core:zoomLevelsChanged() self.zoomChanged = (self.zoomChanged or 0) + 1 end
+function getCore() return core end
+function getPerformance() return perf end
+function perf:getFramerate() return store.fpsCap end
+function perf:setFramerate(v) store.fpsCap = v end
+function perf:getLightingQuality() return store.lightingQuality end
+function perf:setLightingQuality(v) store.lightingQuality = v end
+
+assert(loadfile("42/media/lua/shared/Translate/RU/IG_UI_RU.txt"))()
+assert(loadfile("42/media/lua/shared/Translate/EN/IG_UI_EN.txt"))()
+H.trans = { RU = IG_UI_RU, EN = IG_UI_EN }
+function getTextOrNull(key)
+    local lang = (core.language == "Russian") and "RU" or "EN"
+    return H.trans[lang][key]
+end
+
+H.files = {}
+function getFileReader(name, create)
+    local content = H.files[name] or ""
+    local lines = {}
+    for l in string.gmatch(content, "[^\n]+") do table.insert(lines, l) end
+    local i = 0
+    return {
+        readLine = function(self) i = i + 1; return lines[i] end,
+        close = function(self) end,
+    }
+end
+function getFileWriter(name, create, append)
+    local buf = {}
+    return {
+        write = function(self, s) table.insert(buf, s) end,
+        close = function(self) H.files[name] = table.concat(buf) end,
+    }
+end
+
+local realRequire = require
+function require(name)
+    if name == "zombie/core/Core" or name == "zombie.core.Core" then
+        return {
+            iPerfSkybox_Static = 0, iPerfSkybox_Medium = 1, iPerfSkybox_High = 2,
+            iPerfPuddles_All = 0, iPerfPuddles_GroundWithRuts = 1,
+            iPerfPuddles_GroundOnly = 2, iPerfPuddles_None = 3,
+        }
+    end
+    return realRequire(name)
+end
+
+H.events = {}
+local function mkEvent(name)
+    H.events[name] = {}
+    return { Add = function(cb) table.insert(H.events[name], cb) end }
+end
+Events = {}
+for _, n in ipairs({ "OnKeyPressed", "OnGameBoot", "OnGameStart", "OnTick",
+                     "OnMainMenuEnter", "OnPreUIDraw" }) do
+    Events[n] = mkEvent(n)
+end
+function H.fire(name, ...)
+    for _, cb in ipairs(H.events[name] or {}) do cb(...) end
+end
+
+keyBinding = {}
+Keyboard = { KEY_F8 = 66 }
+
+ISButton = {}
+function ISButton:new(x, y, w, h, title, target, fn)
+    local o = { x = x, y = y, width = w, height = h, title = title, onclick = fn }
+    setmetatable(o, { __index = ISButton })
+    return o
+end
+function ISButton:initialise() end
+function ISButton:instantiate() end
+function ISButton:setTitle(t) self.title = t end
+function ISButton:getTitle() return self.title end
+function ISButton:getHeight() return self.height end
+function ISButton:getY() return self.y end
+
+MainScreen = { create = function(self) self.created = true end }
+function MainScreen:getHeight() return 1080 end
+function MainScreen:getChildren()
+    return { size = function() return #(self.children or {}) end,
+             get = function(_, i) return self.children[i + 1] end }
+end
+function MainScreen:addChild(c) self.children = self.children or {}; table.insert(self.children, c) end
+
+ISPanel = {}
+function ISPanel:derive(name)
+    local cls = { __name = name }
+    setmetatable(cls, { __index = ISPanel })
+    return cls
+end
+function ISPanel:new(x, y, w, h)
+    local o = { x = x, y = y, width = w, height = h, visible = true, children = {} }
+    setmetatable(o, { __index = ISPanel })
+    return o
+end
+function ISPanel:initialise() if self.create then self:create() end end
+function ISPanel:instantiate() end
+function ISPanel:render() end
+function ISPanel:getWidth() return self.width end
+function ISPanel:getHeight() return self.height end
+function ISPanel:getAbsoluteX() return self.x + (self.parent and self.parent:getAbsoluteX() or 0) end
+function ISPanel:getAbsoluteY() return self.y + (self.parent and self.parent:getAbsoluteY() or 0) end
+function ISPanel:setAnchorLeft(v) end
+function ISPanel:setAnchorTop(v) end
+function ISPanel:setStencilRect(x, y, w, h) end
+function ISPanel:clearStencilRect() end
+function ISPanel:drawRect(...) end
+function ISPanel:drawRectBorder(...) end
+function ISPanel:drawText(...) end
+function ISPanel:drawTextCentre(...) end
+function ISPanel:setVisible(v) self.visible = v end
+function ISPanel:getIsVisible() return self.visible end
+function ISPanel:addToUIManager() end
+function ISPanel:removeFromUIManager() end
+function ISPanel:bringToTop() end
+function ISPanel:addChild(c) c.parent = self; table.insert(self.children, c) end
+function ISPanel:getChildren() return self.children end
+
+UIFont = { Small = 1, Medium = 2, Large = 3 }
+function getTextManager()
+    return {
+        MeasureStringX = function(self, font, text) return string.len(text) * 7 end,
+        getFontHeight = function(self, font) return 14 end,
+    }
+end
+H.mouseX, H.mouseY = 0, 0
+function getMouseX() return H.mouseX end
+function getMouseY() return H.mouseY end
+
+H.zombies = {}
+H.climate = { storm = false, rain = 0, fog = 0 }
+H.player = { x = 1000, y = 1000, vehicle = nil }
+function getCell()
+    return { getZombieList = function(self)
+        return {
+            size = function(self) return #H.zombies end,
+            get = function(self, i) return H.zombies[i + 1] end,
+        }
+    end }
+end
+function getClimateManager()
+    return {
+        getIsThunderStorming = function(self) return H.climate.storm end,
+        getPrecipitationIntensity = function(self) return H.climate.rain end,
+        getFogIntensity = function(self) return H.climate.fog end,
+    }
+end
+function getPlayer()
+    return {
+        getX = function(self) return H.player.x end,
+        getY = function(self) return H.player.y end,
+        getVehicle = function(self) return H.player.vehicle end,
+    }
+end
+function H.setZombies(n, dist)
+    H.zombies = {}
+    for i = 1, n do
+        table.insert(H.zombies, {
+            getX = function(self) return H.player.x + dist end,
+            getY = function(self) return H.player.y end,
+        })
+    end
+end
+
+-- load mod in the REAL alphabetical order
+local base = "42/media/lua/client/HyperionPZ/"
+for _, f in ipairs({ "Adaptive.lua", "Core.lua", "FpsMeter.lua", "Hooks.lua", "Strings.lua", "UI.lua" }) do
+    assert(loadfile(base .. f))()
+end
+H.PZ = HyperionPZ
+
+for _, def in ipairs(H.PZ.settings) do
+    if def.kind ~= "zoom" then
+        local obj = (def.src == "perf") and perf or core
+        obj[def.get] = function(self) return store[def.id] end
+        obj[def.set] = function(self, v) store[def.id] = v end
+    end
+end
+
+return H

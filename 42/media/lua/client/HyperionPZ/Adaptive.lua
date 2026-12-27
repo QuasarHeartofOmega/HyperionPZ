@@ -34,7 +34,7 @@ local MANAGED = {
 
 -- targeted actions: applied only while their specific reason is active
 local TARGETED = {
-    r_storm = { id = "noLightning",   cheap = 1, cost = function(v) return v end },
+    r_storm = { id = "noLightning",   cheap = 1, cost = function(v) return -v end },
     r_rain  = { id = "precipitation", cheap = 1, cost = function(v) return -v end },
 }
 
