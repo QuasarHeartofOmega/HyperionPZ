@@ -1,13 +1,13 @@
--- HyperionPZ: settings window (custom-rendered, scrollable, with tooltips)
+-- HyperionPZ: settings window.
+-- Left column: presets / toggles (custom-drawn). Right: scrollable settings list
+-- implemented as a child panel with setScrollHeight + stencil, built only after
+-- PZ.ensureLoaded() has filled PZ.settingsById.
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-local UI = ISPanel:derive("HyperionPZUI")
-PZ.UI = UI
-
 local LEFT_W = 250
 local LIST_X = LEFT_W + 16
-local LIST_Y = 84
+local LIST_Y = 96
 local BOTTOM_H = 104
 local ROW_H = 26
 local HEADER_H = 30
@@ -45,25 +45,32 @@ local function wrapText(text, font, maxWidth)
     return lines
 end
 
-function UI:new(x, y, w, h)
+-- ============================ settings list ============================
+local List = ISPanel:derive("HyperionPZList")
+PZ.List = List
+
+function List:new(x, y, w, h)
     local o = ISPanel:new(x, y, w, h)
     setmetatable(o, self)
     self.__index = self
-    o.backgroundColor = { r = 0.06, g = 0.07, b = 0.09, a = 0.97 }
-    o.borderColor = { r = 0.22, g = 0.28, b = 0.36, a = 1 }
+    o.backgroundColor = { r = 0.09, g = 0.10, b = 0.13, a = 1 }
+    o.borderColor = { r = 0.16, g = 0.20, b = 0.26, a = 1 }
     o.scroll = 0
-    o.vals = {}
-    o.regions = {}
-    o.rows = {}
     o.contentH = 0
-    o.status = nil
-    o.statusTime = 0
+    o.rows = {}
+    o.regions = {}
+    o.ui = nil
     return o
 end
 
-function UI:create()
+function List:create()
     self:setAnchorLeft(true)
     self:setAnchorTop(true)
+    self:buildRows()
+end
+
+function List:buildRows()
+    self.rows = {}
     local y = 0
     for _, group in ipairs(PZ.groups) do
         table.insert(self.rows, { type = "header", group = group, y = y })
@@ -76,7 +83,195 @@ function UI:create()
         end
         y = y + 8
     end
-    self.contentH = y
+    self:setScrollHeight(y)
+end
+
+-- total scrollable content height = sum of row heights
+function List:setScrollHeight(h)
+    self.contentH = h
+    if self.scroll > self:maxScroll() then self.scroll = self:maxScroll() end
+end
+
+function List:maxScroll()
+    local m = self.contentH - self:getHeight()
+    if m < 0 then m = 0 end
+    return m
+end
+
+function List:addRegion(x, y, w, h, kind, id, tip)
+    table.insert(self.regions, { x = x, y = y, w = w, h = h, kind = kind, id = id, tip = tip })
+end
+
+function List:regionAt(x, y)
+    for i = #self.regions, 1, -1 do
+        local r = self.regions[i]
+        if x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h then
+            return r
+        end
+    end
+    return nil
+end
+
+function List:render()
+    ISPanel.render(self)
+    self.regions = {}
+    local w, h = self:getWidth(), self:getHeight()
+    local mx = getMouseX() - self:getAbsoluteX()
+    local my = getMouseY() - self:getAbsoluteY()
+    local small = UIFont.Small
+    local tm = getTextManager()
+    local state = PZ.adaptiveState
+
+    -- stencil: rows never draw outside the list viewport
+    self:setStencilRect(0, 0, w, h)
+    for _, row in ipairs(self.rows) do
+        local ry = row.y - self.scroll
+        if ry + HEADER_H >= 0 and ry <= h then
+            if row.type == "header" then
+                self:drawRect(0, ry, w, HEADER_H - 4, 1, 0.13, 0.16, 0.22)
+                self:drawText(PZ.t("group_" .. row.group), 8, ry + 5,
+                    C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, small)
+            else
+                local def = row.def
+                local avail = PZ.available(def)
+                local v = self.ui and self.ui.vals[def.id] or nil
+                local orig = PZ.cfg and PZ.cfg.orig[def.id] or nil
+                local changed = avail and orig ~= nil and v ~= nil and v ~= orig
+                local lowered = state and state.engaged and state.saved[def.id] ~= nil
+                local hover = avail and mx >= 0 and mx <= w and my >= ry and my <= ry + ROW_H
+                    and my >= 0 and my <= h
+                if hover then
+                    self:drawRect(0, ry, w, ROW_H, 0.22, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
+                end
+                if changed then
+                    self:drawRect(0, ry + 2, 3, ROW_H - 4, 1, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
+                end
+                local name = PZ.t("s_" .. def.id)
+                    .. (def.restart and " *" or "")
+                    .. (def.experimental and " [E]" or "")
+                local tr = avail and C_TEXT.r or 0.35
+                local tg = avail and C_TEXT.g or 0.37
+                local tb = avail and C_TEXT.b or 0.40
+                self:drawText(name, 10, ry + 5, tr, tg, tb, 1, small)
+                if lowered then
+                    local nw = tm:MeasureStringX(small, name)
+                    self:drawText("[A]", 14 + nw, ry + 5, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 1, small)
+                end
+                local vlabel = avail and PZ.valueLabel(def, v) or PZ.t("unavailable")
+                local vw = tm:MeasureStringX(small, vlabel)
+                local vx = w - 52 - vw
+                local vr, vg, vb = C_GREEN.r, C_GREEN.g, C_GREEN.b
+                if changed then vr, vg, vb = C_ACCENT.r, C_ACCENT.g, C_ACCENT.b end
+                if not avail then vr, vg, vb = 0.4, 0.42, 0.45 end
+                if def.kind == "bool" and avail then
+                    if v == 1 then
+                        self:drawRect(vx - 22, ry + 6, 14, 14, 1, C_GREEN.r, C_GREEN.g, C_GREEN.b)
+                    else
+                        self:drawRectBorder(vx - 22, ry + 6, 14, 14, 1, 0.45, 0.48, 0.52)
+                    end
+                end
+                self:drawText(vlabel, vx, ry + 5, vr, vg, vb, 1, small)
+                if avail then
+                    self:drawText("<", vx - (def.kind == "bool" and 44 or 20), ry + 5,
+                        C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
+                    self:drawText(">", w - 40, ry + 5, C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
+                    local tip = PZ.t("s_" .. def.id) .. "\n" .. PZ.t("t_" .. def.id)
+                    if def.restart then tip = tip .. "\n" .. PZ.t("restartTip") end
+                    if def.experimental then tip = tip .. "\n" .. PZ.t("expTip") end
+                    if lowered then tip = tip .. "\n" .. PZ.t("adaptiveMarkTip") end
+                    if changed then tip = tip .. "\n" .. PZ.t("changedTip") end
+                    self:addRegion(0, ry, w - 46, ROW_H, "setting", def.id, tip)
+                    if hover and self.ui then self.ui.hoverTip = tip end
+                    if changed then
+                        local rHover = mx >= w - 24 and mx <= w - 8 and my >= ry and my <= ry + ROW_H
+                        self:drawRect(w - 24, ry + 4, 16, 18, 1,
+                            rHover and 0.55 or 0.25, 0.30, 0.16)
+                        self:drawTextCentre("R", w - 16, ry + 5, 1, 1, 1, 1, small)
+                        self:addRegion(w - 24, ry, 16, ROW_H, "reset", def.id, PZ.t("rowResetTip"))
+                    end
+                end
+            end
+        end
+    end
+    self:clearStencilRect()
+
+    -- scrollbar
+    if self:maxScroll() > 0 then
+        local barH = math.max(30, h * h / self.contentH)
+        local barY = (h - barH) * (self.scroll / self:maxScroll())
+        self:drawRect(w - 6, 0, 6, h, 1, 0.12, 0.13, 0.16)
+        self:drawRect(w - 6, barY, 6, barH, 1, 0.35, 0.42, 0.52)
+    end
+end
+
+function List:onMouseWheel(del)
+    self.scroll = self.scroll - del * 48
+    if self.scroll < 0 then self.scroll = 0 end
+    if self.scroll > self:maxScroll() then self.scroll = self:maxScroll() end
+    return true
+end
+
+function List:clickRegion(x, y, dir)
+    local r = self:regionAt(x, y)
+    if not r then return false end
+    local ui = self.ui
+    if r.kind == "setting" then
+        local def = PZ.settingsById[r.id]
+        local cur = ui.vals[r.id]
+        local nv = PZ.cycleValue(def, cur, dir)
+        local ok, restart = PZ.setCustom(r.id, nv)
+        if ok then
+            ui:refreshVals()
+            ui:setStatus(restart and PZ.t("restartTip") or PZ.t("saved"))
+        end
+    elseif r.kind == "reset" then
+        local ok = PZ.resetSetting(r.id)
+        if ok then
+            ui:refreshVals()
+            ui:setStatus(PZ.t("settingReset"))
+        end
+    end
+    return true
+end
+
+function List:onMouseDown(x, y)
+    return self:clickRegion(x, y, 1)
+end
+
+function List:onRightMouseDown(x, y)
+    return self:clickRegion(x, y, -1)
+end
+
+-- ============================ main window ============================
+local UI = ISPanel:derive("HyperionPZUI")
+PZ.UI = UI
+
+function UI:new(x, y, w, h)
+    local o = ISPanel:new(x, y, w, h)
+    setmetatable(o, self)
+    self.__index = self
+    o.backgroundColor = { r = 0.06, g = 0.07, b = 0.09, a = 0.97 }
+    o.borderColor = { r = 0.22, g = 0.28, b = 0.36, a = 1 }
+    o.vals = {}
+    o.regions = {}
+    o.status = nil
+    o.statusTime = 0
+    o.hoverTip = nil
+    o.preview = nil
+    o.list = nil
+    return o
+end
+
+function UI:create()
+    self:setAnchorLeft(true)
+    self:setAnchorTop(true)
+    -- build the list only after ensureLoaded()/settingsById are ready
+    PZ.ensureLoaded()
+    self.list = List:new(LIST_X, LIST_Y, self:getWidth() - LIST_X - 14, self:listViewH())
+    self.list.ui = self
+    self.list:initialise()
+    self.list:instantiate()
+    self:addChild(self.list)
     self:refreshVals()
 end
 
@@ -89,12 +284,6 @@ end
 
 function UI:listViewH()
     return self:getHeight() - LIST_Y - BOTTOM_H
-end
-
-function UI:maxScroll()
-    local m = self.contentH - self:listViewH()
-    if m < 0 then m = 0 end
-    return m
 end
 
 function UI:setStatus(msg)
@@ -116,22 +305,41 @@ function UI:regionAt(x, y)
     return nil
 end
 
+function UI:openPreview(name)
+    self.preview = { name = name, diff = PZ.presetDiff(name) }
+    if self.list then self.list:setVisible(false) end
+end
+
+function UI:closePreview()
+    self.preview = nil
+    if self.list then self.list:setVisible(true) end
+end
+
 function UI:render()
     ISPanel.render(self)
     self.regions = {}
+    self.hoverTip = nil
 
-    local w = self:getWidth()
-    local h = self:getHeight()
+    local w, h = self:getWidth(), self:getHeight()
     local mx = getMouseX() - self:getAbsoluteX()
     local my = getMouseY() - self:getAbsoluteY()
     local small = UIFont.Small
     local medium = UIFont.Medium
-    local fh = getTextManager():getFontHeight(small)
+    local tm = getTextManager()
+    local fh = tm:getFontHeight(small)
 
     -- title bar
     self:drawRect(0, 0, w, 46, 1, 0.10, 0.12, 0.16)
     self:drawText(PZ.t("title"), 14, 6, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, medium)
     self:drawText(PZ.t("subtitle") .. "  |  v" .. PZ.version, 14, 27, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
+
+    -- live FPS / frametime in the header
+    local fps = PZ.getMeasuredFPS and PZ.getMeasuredFPS() or nil
+    local ft = PZ.getMeasuredFrameTime and PZ.getMeasuredFrameTime() or nil
+    local fpsTxt = PZ.t("fpsLabel") .. ": " .. (fps and string.format("%.0f", fps) or "--")
+        .. "  |  " .. (ft and string.format("%.1f ms", ft) or "-- ms")
+    local fw = tm:MeasureStringX(small, fpsTxt)
+    self:drawText(fpsTxt, w - fw - 52, 14, C_GREEN.r, C_GREEN.g, C_GREEN.b, 1, small)
 
     -- close button
     local cbx, cby, cbw = w - 38, 8, 28
@@ -145,7 +353,7 @@ function UI:render()
     local py = 82
     for _, name in ipairs(PZ.presetOrder) do
         local col = PRESET_COLORS[name]
-        local hover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= py and my <= py + 36
+        local hover = mx >= 14 and mx <= LEFT_W and my >= py and my <= py + 36
         local active = PZ.cfg and PZ.cfg.preset == name
         local a = active and 0.85 or (hover and 0.55 or 0.28)
         self:drawRect(14, py, LEFT_W - 14, 36, a, col.r, col.g, col.b)
@@ -169,7 +377,7 @@ function UI:render()
     if PZ.cfg and PZ.cfg.preset then
         local desc = PZ.t("preset_" .. PZ.cfg.preset .. "_desc")
         local lines = wrapText(desc, small, LEFT_W - 18)
-        for i = 1, math.min(#lines, 4) do
+        for i = 1, math.min(#lines, 3) do
             self:drawText(lines[i], 14, py, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
             py = py + fh + 2
         end
@@ -178,125 +386,86 @@ function UI:render()
     -- adaptive mode checkbox (experimental)
     local ay = h - BOTTOM_H - 96
     local ady = ay - 26
-    local adHover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= ady and my <= ady + 22
+    local adHover = mx >= 14 and mx <= LEFT_W and my >= ady and my <= ady + 22
     local adChecked = PZ.cfg and PZ.cfg.adaptive
     self:drawRect(14, ady + 3, 16, 16, 1, 0.15, 0.17, 0.21)
     self:drawRectBorder(14, ady + 3, 16, 16, 1, 0.4, 0.45, 0.5)
     if adChecked then
         self:drawRect(17, ady + 6, 10, 10, 1, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b)
     end
-    local adLabel = PZ.t("adaptive") .. ((PZ.getLang() == "ru") and " [Э]" or " [E]")
-    self:drawText(adLabel, 38, ady + 2,
+    self:drawText(PZ.t("adaptive") .. " [E]", 38, ady + 2,
         adHover and 1 or C_ORANGE.r, adHover and 1 or C_ORANGE.g, adHover and 1 or C_ORANGE.b, 1, small)
     self:addRegion(14, ady, LEFT_W - 14, 22, "adaptive", nil,
         PZ.t("adaptive") .. "\n" .. PZ.t("adaptiveDesc") .. "\n" .. PZ.t("expTip"))
 
     -- auto-apply checkbox
-    local aHover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= ay and my <= ay + 22
+    local aHover = mx >= 14 and mx <= LEFT_W and my >= ay and my <= ay + 22
     local checked = PZ.cfg and PZ.cfg.autoApply
     self:drawRect(14, ay + 3, 16, 16, 1, 0.15, 0.17, 0.21)
     self:drawRectBorder(14, ay + 3, 16, 16, 1, 0.4, 0.45, 0.5)
     if checked then
         self:drawRect(17, ay + 6, 10, 10, 1, C_GREEN.r, C_GREEN.g, C_GREEN.b)
     end
-    self:drawText(PZ.t("autoApply"), 38, ay + 2, aHover and 1 or C_TEXT.r, aHover and 1 or C_TEXT.g, aHover and 1 or C_TEXT.b, 1, small)
+    self:drawText(PZ.t("autoApply"), 38, ay + 2,
+        aHover and 1 or C_TEXT.r, aHover and 1 or C_TEXT.g, aHover and 1 or C_TEXT.b, 1, small)
     self:addRegion(14, ay, LEFT_W - 14, 22, "auto")
 
     -- restore button
     local ry = ay + 30
-    local rHover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= ry and my <= ry + 28
+    local rHover = mx >= 14 and mx <= LEFT_W and my >= ry and my <= ry + 28
     self:drawRect(14, ry, LEFT_W - 14, 28, 1, rHover and 0.45 or 0.25, 0.20, 0.12)
     self:drawRectBorder(14, ry, LEFT_W - 14, 28, 0.6, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b)
     self:drawTextCentre(PZ.t("restore"), 14 + (LEFT_W - 14) / 2, ry + 6, 1, 1, 1, 1, small)
     self:addRegion(14, ry, LEFT_W - 14, 28, "restore")
 
-    -- language button
+    -- language note (follows the game language)
     local ly = ry + 34
-    local lHover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= ly and my <= ly + 24
-    self:drawRect(14, ly, LEFT_W - 14, 24, 1, lHover and 0.25 or 0.14, 0.16, 0.20)
-    self:drawTextCentre(PZ.t("language"), 14 + (LEFT_W - 14) / 2, ly + 4, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, small)
-    self:addRegion(14, ly, LEFT_W - 14, 24, "lang")
+    self:drawText(PZ.t("langNote"), 14, ly, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
 
-    -- right column header
+    -- right column header + availability counter
     local listW = w - LIST_X - 14
     self:drawText(PZ.t("settings"), LIST_X, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
-    self:drawText(PZ.t("restartNote") .. "   " .. PZ.t("expNote"), LIST_X + 170, 62, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 0.9, small)
+    local cnt = PZ.availableCount()
+    local cntTxt = PZ.t("availableCount") .. ": " .. cnt .. "/" .. #PZ.settings
+    self:drawText(cntTxt, LIST_X + 170, 62,
+        cnt > 0 and C_GREEN.r or C_ORANGE.r, cnt > 0 and C_GREEN.g or C_ORANGE.g,
+        cnt > 0 and C_GREEN.b or C_ORANGE.b, 1, small)
+    self:drawText(PZ.t("restartNote") .. "   " .. PZ.t("expNote"), LIST_X, 78,
+        C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 0.9, small)
 
-    -- settings list (stenciled)
-    local viewH = self:listViewH()
-    self:drawRect(LIST_X, LIST_Y, listW, viewH, 1, 0.09, 0.10, 0.13)
-    self:setStencilRect(LIST_X, LIST_Y, listW, viewH)
-    local hoveredTip = nil
-    for _, row in ipairs(self.rows) do
-        local ry2 = LIST_Y + row.y - self.scroll
-        if ry2 + HEADER_H >= LIST_Y and ry2 <= LIST_Y + viewH then
-            if row.type == "header" then
-                self:drawRect(LIST_X, ry2, listW, HEADER_H - 4, 1, 0.13, 0.16, 0.22)
-                self:drawText(PZ.t("group_" .. row.group), LIST_X + 8, ry2 + 5, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, small)
-            else
-                local def = row.def
-                local avail = PZ.available(def)
-                local hover = avail and mx >= LIST_X and mx <= LIST_X + listW and my >= ry2 and my <= ry2 + ROW_H
-                    and my >= LIST_Y and my <= LIST_Y + viewH
-                if hover then
-                    self:drawRect(LIST_X, ry2, listW, ROW_H, 0.25, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
-                end
-                local expMarker = (PZ.getLang() == "ru") and " [Э]" or " [E]"
-                local name = PZ.t("s_" .. def.id) .. (def.restart and " *" or "") .. (def.experimental and expMarker or "")
-                local tr = avail and C_TEXT.r or 0.35
-                local tg = avail and C_TEXT.g or 0.37
-                local tb = avail and C_TEXT.b or 0.40
-                self:drawText(name, LIST_X + 10, ry2 + 5, tr, tg, tb, 1, small)
-                local v = self.vals[def.id]
-                local vlabel = avail and PZ.valueLabel(def, v) or PZ.t("unavailable")
-                local vw = getTextManager():MeasureStringX(small, vlabel)
-                local vx = LIST_X + listW - vw - 34
-                local vr, vg, vb = C_GREEN.r, C_GREEN.g, C_GREEN.b
-                if not avail then vr, vg, vb = 0.4, 0.42, 0.45 end
-                if def.kind == "bool" and avail then
-                    if v == 1 then
-                        self:drawRect(vx - 22, ry2 + 6, 14, 14, 1, C_GREEN.r, C_GREEN.g, C_GREEN.b)
-                    else
-                        self:drawRectBorder(vx - 22, ry2 + 6, 14, 14, 1, 0.45, 0.48, 0.52)
-                    end
-                end
-                self:drawText(vlabel, vx, ry2 + 5, vr, vg, vb, 1, small)
-                if avail then
-                    self:drawText("<", vx - (def.kind == "bool" and 44 or 20), ry2 + 5, C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
-                    self:drawText(">", LIST_X + listW - 22, ry2 + 5, C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
-                    local tip = PZ.t("s_" .. def.id) .. "\n" .. PZ.t("t_" .. def.id)
-                    if def.restart then tip = tip .. "\n" .. PZ.t("restartTip") end
-                    if def.experimental then tip = tip .. "\n" .. PZ.t("expTip") end
-                    self:addRegion(LIST_X, ry2, listW, ROW_H, "setting", def.id, tip)
-                    if hover then hoveredTip = tip end
-                end
-            end
+    -- restart banner
+    local nRestart = 0
+    for _, _ in pairs(PZ.pendingRestart) do nRestart = nRestart + 1 end
+    if nRestart > 0 then
+        self:drawRect(LIST_X + 330, 74, listW - 330, 18, 0.9, 0.45, 0.30, 0.10)
+        self:drawText(PZ.t("restartBanner") .. " " .. nRestart, LIST_X + 338, 76, 1, 0.85, 0.5, 1, small)
+    end
+
+    -- settings list or preset diff preview
+    if self.preview then
+        self:renderPreview(LIST_X, LIST_Y, listW, self:listViewH(), small)
+    else
+        if self.list then
+            if #self.list.rows == 0 then self.list:buildRows() end
+            self.list:setVisible(true)
+            self.list:render()
         end
     end
-    self:clearStencilRect()
 
-    -- scrollbar
-    if self:maxScroll() > 0 then
-        local trackH = viewH
-        local barH = math.max(30, trackH * viewH / self.contentH)
-        local barY = LIST_Y + (trackH - barH) * (self.scroll / self:maxScroll())
-        self:drawRect(LIST_X + listW + 3, LIST_Y, 6, trackH, 1, 0.12, 0.13, 0.16)
-        self:drawRect(LIST_X + listW + 3, barY, 6, barH, 1, 0.35, 0.42, 0.52)
-    end
-
-    -- preset hover tooltip takes priority over settings tooltip
+    -- preset hover tooltip takes priority
     local hr = self:regionAt(mx, my)
-    if hr and hr.tip and hr.kind == "preset" then hoveredTip = hr.tip end
+    local tip = self.hoverTip
+    if hr and hr.tip and hr.kind == "preset" then tip = hr.tip end
 
     -- bottom info bar
     local by = h - BOTTOM_H
     self:drawRect(0, by, w, BOTTOM_H, 1, 0.08, 0.09, 0.12)
     self:drawRect(0, by, w, 1, 1, 0.22, 0.28, 0.36)
-    local tip = hoveredTip or PZ.adaptiveStatusText()
-    local lines = wrapText(tip, small, w - 28)
+    local info = tip or PZ.adaptiveStatusText()
+    local lines = wrapText(info, small, w - 28)
     local ty = by + 8
     for i = 1, math.min(#lines, 4) do
-        local isFirst = (i == 1 and hoveredTip ~= nil)
+        local isFirst = (i == 1 and tip ~= nil)
         self:drawText(lines[i], 14, ty,
             isFirst and C_ACCENT.r or C_TEXT.r,
             isFirst and C_ACCENT.g or C_TEXT.g,
@@ -307,17 +476,50 @@ function UI:render()
 
     -- status message
     if self.status and os.time() - self.statusTime < 6 then
-        local sw = getTextManager():MeasureStringX(small, self.status)
+        local sw = tm:MeasureStringX(small, self.status)
         self:drawRect(w - sw - 28, by - 26, sw + 18, 22, 0.9, 0.10, 0.30, 0.15)
         self:drawText(self.status, w - sw - 19, by - 23, 0.6, 1, 0.7, 1, small)
     end
 end
 
+function UI:renderPreview(x, y, w, h, font)
+    local tm = getTextManager()
+    local fh = tm:getFontHeight(font)
+    self:drawRect(x, y, w, h, 1, 0.10, 0.11, 0.15)
+    self:drawRectBorder(x, y, w, h, 1, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
+    self:drawText(PZ.t("previewTitle") .. ": " .. PZ.t("preset_" .. self.preview.name),
+        x + 12, y + 10, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, font)
+    local diff = self.preview.diff
+    local maxRows = math.floor((h - 80) / (fh + 4))
+    local ty = y + 34
+    if #diff == 0 then
+        self:drawText(PZ.t("previewEmpty"), x + 12, ty, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, font)
+    end
+    for i = 1, math.min(#diff, maxRows) do
+        local d = diff[i]
+        local def = PZ.settingsById[d.id]
+        local line = PZ.t("s_" .. d.id) .. ": " .. PZ.valueLabel(def, d.from)
+            .. " -> " .. PZ.valueLabel(def, d.to)
+        self:drawText(line, x + 12, ty, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, font)
+        ty = ty + fh + 4
+    end
+    if #diff > maxRows then
+        self:drawText(PZ.t("previewMore") .. " " .. (#diff - maxRows), x + 12, ty,
+            C_DIM.r, C_DIM.g, C_DIM.b, 1, font)
+    end
+    local bw, bh = 120, 26
+    local ax, ay2 = x + w - bw * 2 - 24, y + h - bh - 12
+    local cx = x + w - bw - 12
+    self:drawRect(ax, ay2, bw, bh, 1, 0.20, 0.55, 0.30)
+    self:drawTextCentre(PZ.t("previewApply"), ax + bw / 2, ay2 + 5, 1, 1, 1, 1, font)
+    self:addRegion(ax, ay2, bw, bh, "previewApply", self.preview.name)
+    self:drawRect(cx, ay2, bw, bh, 1, 0.35, 0.20, 0.15)
+    self:drawTextCentre(PZ.t("previewCancel"), cx + bw / 2, ay2 + 5, 1, 1, 1, 1, font)
+    self:addRegion(cx, ay2, bw, bh, "previewCancel")
+end
+
 function UI:onMouseWheel(del)
-    self.scroll = self.scroll - del * 48
-    if self.scroll < 0 then self.scroll = 0 end
-    if self.scroll > self:maxScroll() then self.scroll = self:maxScroll() end
-    return true
+    return false
 end
 
 function UI:clickRegion(x, y, dir)
@@ -326,11 +528,17 @@ function UI:clickRegion(x, y, dir)
     if r.kind == "close" then
         PZ.closeUI()
     elseif r.kind == "preset" then
-        local _, restart = PZ.applyPreset(r.id)
+        self:openPreview(r.id)
+    elseif r.kind == "previewApply" then
+        local name = r.id
+        self:closePreview()
+        local _, restart = PZ.applyPreset(name)
         self:refreshVals()
-        local msg = PZ.t("appliedPreset") .. ": " .. PZ.t("preset_" .. r.id)
+        local msg = PZ.t("appliedPreset") .. ": " .. PZ.t("preset_" .. name)
         if restart then msg = msg .. " | " .. PZ.t("restartTip") end
         self:setStatus(msg)
+    elseif r.kind == "previewCancel" then
+        self:closePreview()
     elseif r.kind == "auto" then
         PZ.ensureLoaded()
         PZ.cfg.autoApply = not PZ.cfg.autoApply
@@ -347,19 +555,6 @@ function UI:clickRegion(x, y, dir)
         PZ.restoreOriginals()
         self:refreshVals()
         self:setStatus(PZ.t("restored"))
-    elseif r.kind == "lang" then
-        PZ.ensureLoaded()
-        PZ.cfg.lang = (PZ.getLang() == "ru") and "en" or "ru"
-        PZ.saveConfig()
-    elseif r.kind == "setting" then
-        local def = PZ.settingsById[r.id]
-        local cur = self.vals[r.id]
-        local nv = PZ.cycleValue(def, cur, dir)
-        local ok, restart = PZ.setCustom(r.id, nv)
-        if ok then
-            self:refreshVals()
-            self:setStatus(restart and PZ.t("restartTip") or PZ.t("saved"))
-        end
     end
     return true
 end
@@ -373,6 +568,7 @@ function UI:onRightMouseDown(x, y)
 end
 
 function PZ.openUI()
+    -- UI is built only after the config is loaded and settingsById is filled
     PZ.ensureLoaded()
     PZ.snapshotOriginals()
     local sw = getCore():getScreenWidth()
@@ -383,8 +579,10 @@ function PZ.openUI()
     if not PZ.ui then
         PZ.ui = UI:new(math.floor((sw - w) / 2), math.floor((sh - h) / 2), w, h)
         PZ.ui:initialise()
+        PZ.ui:instantiate()
     end
     PZ.ui:refreshVals()
+    PZ.ui:closePreview()
     PZ.ui:setVisible(true)
     PZ.ui:addToUIManager()
     if PZ.ui.bringToTop then PZ.ui:bringToTop() end
