@@ -98,7 +98,10 @@ Lua-мод, который выжимает максимум FPS из слабы
     lua5.1 tests/presets_test.lua
     luacheck 42/media/lua tests
 
-Релизный ZIP собирается workflow по тегу `v*` (см. `.github/workflows/release.yml`).
+Релизный ZIP публикуется вместе с GitHub Release для тега `v*` и собран из структуры
+репозитория: внутри архива папка `HyperionPZ/42/` (+ `workshop.txt`), чтобы после
+распаковки получилось `mods/HyperionPZ/42/mod.info`. Тесты запускаются локально командой
+`lua5.1 tests/*.lua` (см. блок выше).
 
 ## Лицензия
 MIT — см. [LICENSE](LICENSE). История изменений — [CHANGELOG](CHANGELOG.md).
