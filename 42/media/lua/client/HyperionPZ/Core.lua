@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.0.0"
+PZ.version = "1.1.0"
 PZ.configFile = "HyperionPZ.ini"
 
 local okCore, JavaCore = pcall(require, "zombie/core/Core")
@@ -51,6 +51,9 @@ PZ.settings = {
       labels = { "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" } },
     { id = "noLightning", group = "lighting", kind = "bool",
       get = "getOptionDisableLightningDuringStorms", set = "setOptionDisableLightningDuringStorms" },
+    { id = "searchModeEffect", group = "lighting", kind = "int", experimental = true,
+      get = "getOptionSearchModeOverlayEffect", set = "setOptionSearchModeOverlayEffect",
+      values = { 0, 1, 2, 3 }, labels = { "blurDesat", "blurOnly", "desatOnly", "noEffect" } },
 
     { id = "waterQuality", group = "world", kind = "int",
       get = "getOptionWaterQuality", set = "setOptionWaterQuality",
@@ -76,10 +79,10 @@ PZ.settings = {
 
     { id = "tieredUpdates", group = "zombies", kind = "bool",
       get = "getOptionTieredZombieUpdates", set = "setOptionTieredZombieUpdates" },
-    { id = "ragdolls", group = "zombies", kind = "int",
+    { id = "ragdolls", group = "zombies", kind = "int", experimental = true,
       get = "getOptionMaxActiveRagdolls", set = "setOptionMaxActiveRagdolls",
       values = { 0, 10, 20, 50, 100 }, labels = { "0", "10", "20", "50", "100" } },
-    { id = "physicsHit", group = "zombies", kind = "bool",
+    { id = "physicsHit", group = "zombies", kind = "bool", experimental = true,
       get = "getOptionUsePhysicsHitReaction", set = "setOptionUsePhysicsHitReaction" },
 
     { id = "compression", group = "textures", kind = "bool", restart = true,
@@ -99,6 +102,8 @@ PZ.settings = {
       values = { 0, 1, 2 }, labels = { "off", "zombiesOnly", "playersZombies" } },
     { id = "simpleWeapon", group = "textures", kind = "bool",
       get = "getOptionSimpleWeaponTextures", set = "setOptionSimpleWeaponTextures" },
+    { id = "highResPlacedItems", group = "textures", kind = "bool", experimental = true,
+      get = "getOptionHighResPlacedItems", set = "setOptionHighResPlacedItems" },
 
     { id = "uiFbo", group = "system", kind = "bool",
       get = "getOptionUiFbo", set = "setOptionUiFbo" },
@@ -128,7 +133,8 @@ PZ.presets = {
         windEffects = 0, doorEffects = 0, containerOutline = 1, items3d = 0,
         tieredUpdates = 1, ragdolls = 0, physicsHit = 0,
         compression = 1, texture2x = 0, maxTex = 256, maxVehTex = 256,
-        mipmaps = 1, simpleClothing = 2, simpleWeapon = 1,
+        mipmaps = 1, simpleClothing = 2, simpleWeapon = 1, highResPlacedItems = 0,
+        searchModeEffect = 3,
         uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0,
     },
     perf = {
@@ -138,7 +144,8 @@ PZ.presets = {
         windEffects = 0, doorEffects = 1, containerOutline = 1, items3d = 0,
         tieredUpdates = 1, ragdolls = 10, physicsHit = 0,
         compression = 1, texture2x = 0, maxTex = 256, maxVehTex = 512,
-        mipmaps = 1, simpleClothing = 1, simpleWeapon = 1,
+        mipmaps = 1, simpleClothing = 1, simpleWeapon = 1, highResPlacedItems = 0,
+        searchModeEffect = 3,
         uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0,
     },
     balance = {
@@ -148,7 +155,8 @@ PZ.presets = {
         windEffects = 1, doorEffects = 1, containerOutline = 1, items3d = 1,
         tieredUpdates = 1, ragdolls = 20, physicsHit = 1,
         compression = 1, texture2x = 0, maxTex = 512, maxVehTex = 512,
-        mipmaps = 1, simpleClothing = 0, simpleWeapon = 0,
+        mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
+        searchModeEffect = 0,
         uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0,
     },
     quality = {
@@ -158,7 +166,8 @@ PZ.presets = {
         windEffects = 1, doorEffects = 1, containerOutline = 1, items3d = 1,
         tieredUpdates = 1, ragdolls = 50, physicsHit = 1,
         compression = 1, texture2x = 1, maxTex = 1024, maxVehTex = 1024,
-        mipmaps = 1, simpleClothing = 0, simpleWeapon = 0,
+        mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
+        searchModeEffect = 0,
         uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0,
     },
     ultraquality = {
@@ -168,12 +177,17 @@ PZ.presets = {
         windEffects = 1, doorEffects = 1, containerOutline = 1, items3d = 1,
         tieredUpdates = 1, ragdolls = 100, physicsHit = 1,
         compression = 1, texture2x = 1, maxTex = 2048, maxVehTex = 2048,
-        mipmaps = 1, simpleClothing = 0, simpleWeapon = 0,
+        mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
+        searchModeEffect = 0,
         uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0,
     },
 }
 
 PZ.cfg = nil
+
+-- Adaptive mode hooks (implemented in Adaptive.lua, safe no-ops otherwise)
+function PZ.adaptiveReset() end
+function PZ.onUserChanged(id, value) end
 
 function PZ.detectLang()
     local ok, name = pcall(function() return getCore():getOptionLanguageName() end)
@@ -234,7 +248,7 @@ end
 
 function PZ.ensureLoaded()
     if PZ.cfg then return end
-    PZ.cfg = { autoApply = true, lang = nil, preset = nil, custom = {}, orig = {} }
+    PZ.cfg = { autoApply = true, adaptive = false, lang = nil, preset = nil, custom = {}, orig = {} }
     local reader = getFileReader(PZ.configFile, true)
     if not reader then return end
     local line = reader:readLine()
@@ -243,6 +257,8 @@ function PZ.ensureLoaded()
         if k and v then
             if k == "autoApply" then
                 PZ.cfg.autoApply = (v == "1")
+            elseif k == "adaptive" then
+                PZ.cfg.adaptive = (v == "1")
             elseif k == "lang" then
                 if v == "ru" or v == "en" then PZ.cfg.lang = v end
             elseif k == "preset" then
@@ -263,6 +279,7 @@ function PZ.saveConfig()
     local writer = getFileWriter(PZ.configFile, true, false)
     if not writer then return end
     writer:write("autoApply=" .. (PZ.cfg.autoApply and "1" or "0") .. "\n")
+    writer:write("adaptive=" .. (PZ.cfg.adaptive and "1" or "0") .. "\n")
     if PZ.cfg.lang then writer:write("lang=" .. PZ.cfg.lang .. "\n") end
     writer:write("preset=" .. (PZ.cfg.preset or "") .. "\n")
     for id, v in pairs(PZ.cfg.custom) do
@@ -310,6 +327,7 @@ end
 function PZ.applyPreset(name)
     local preset = PZ.presets[name]
     if not preset then return 0, false end
+    PZ.adaptiveReset()
     PZ.snapshotOriginals()
     local applied, restartNeeded = applyValueTable(preset)
     PZ.cfg.preset = name
@@ -329,12 +347,14 @@ function PZ.setCustom(id, value)
         PZ.cfg.preset = nil
         PZ.cfg.custom[id] = value
         PZ.saveConfig()
+        PZ.onUserChanged(id, value)
     end
     return ok, (def.restart and old ~= value) or false
 end
 
 function PZ.restoreOriginals()
     PZ.ensureLoaded()
+    PZ.adaptiveReset()
     local applied = applyValueTable(PZ.cfg.orig)
     PZ.cfg.preset = nil
     PZ.cfg.custom = {}
@@ -344,6 +364,7 @@ end
 
 function PZ.applySaved()
     PZ.ensureLoaded()
+    PZ.adaptiveReset()
     if not PZ.cfg.autoApply then return end
     if PZ.cfg.preset and PZ.presets[PZ.cfg.preset] then
         applyValueTable(PZ.presets[PZ.cfg.preset])

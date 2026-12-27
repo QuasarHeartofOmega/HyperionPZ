@@ -36,3 +36,13 @@ end)
 Events.OnGameStart.Add(function()
     PZ.applySaved()
 end)
+
+Events.OnTick.Add(function()
+    if PZ.adaptiveTick then PZ.adaptiveTick() end
+end)
+
+if Events.OnMainMenuEnter then
+    Events.OnMainMenuEnter.Add(function()
+        PZ.adaptiveReset()
+    end)
+end

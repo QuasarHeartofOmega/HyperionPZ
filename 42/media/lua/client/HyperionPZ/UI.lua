@@ -169,14 +169,29 @@ function UI:render()
     if PZ.cfg and PZ.cfg.preset then
         local desc = PZ.t("preset_" .. PZ.cfg.preset .. "_desc")
         local lines = wrapText(desc, small, LEFT_W - 18)
-        for i = 1, math.min(#lines, 7) do
+        for i = 1, math.min(#lines, 4) do
             self:drawText(lines[i], 14, py, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
             py = py + fh + 2
         end
     end
 
-    -- auto-apply checkbox
+    -- adaptive mode checkbox (experimental)
     local ay = h - BOTTOM_H - 96
+    local ady = ay - 26
+    local adHover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= ady and my <= ady + 22
+    local adChecked = PZ.cfg and PZ.cfg.adaptive
+    self:drawRect(14, ady + 3, 16, 16, 1, 0.15, 0.17, 0.21)
+    self:drawRectBorder(14, ady + 3, 16, 16, 1, 0.4, 0.45, 0.5)
+    if adChecked then
+        self:drawRect(17, ady + 6, 10, 10, 1, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b)
+    end
+    local adLabel = PZ.t("adaptive") .. ((PZ.getLang() == "ru") and " [Э]" or " [E]")
+    self:drawText(adLabel, 38, ady + 2,
+        adHover and 1 or C_ORANGE.r, adHover and 1 or C_ORANGE.g, adHover and 1 or C_ORANGE.b, 1, small)
+    self:addRegion(14, ady, LEFT_W - 14, 22, "adaptive", nil,
+        PZ.t("adaptive") .. "\n" .. PZ.t("adaptiveDesc") .. "\n" .. PZ.t("expTip"))
+
+    -- auto-apply checkbox
     local aHover = mx >= 14 and mx <= 14 + LEFT_W - 14 and my >= ay and my <= ay + 22
     local checked = PZ.cfg and PZ.cfg.autoApply
     self:drawRect(14, ay + 3, 16, 16, 1, 0.15, 0.17, 0.21)
@@ -205,7 +220,7 @@ function UI:render()
     -- right column header
     local listW = w - LIST_X - 14
     self:drawText(PZ.t("settings"), LIST_X, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
-    self:drawText(PZ.t("restartNote"), LIST_X + 200, 62, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 0.9, small)
+    self:drawText(PZ.t("restartNote") .. "   " .. PZ.t("expNote"), LIST_X + 170, 62, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 0.9, small)
 
     -- settings list (stenciled)
     local viewH = self:listViewH()
@@ -226,7 +241,8 @@ function UI:render()
                 if hover then
                     self:drawRect(LIST_X, ry2, listW, ROW_H, 0.25, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
                 end
-                local name = PZ.t("s_" .. def.id) .. (def.restart and " *" or "")
+                local expMarker = (PZ.getLang() == "ru") and " [Э]" or " [E]"
+                local name = PZ.t("s_" .. def.id) .. (def.restart and " *" or "") .. (def.experimental and expMarker or "")
                 local tr = avail and C_TEXT.r or 0.35
                 local tg = avail and C_TEXT.g or 0.37
                 local tb = avail and C_TEXT.b or 0.40
@@ -250,6 +266,7 @@ function UI:render()
                     self:drawText(">", LIST_X + listW - 22, ry2 + 5, C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
                     local tip = PZ.t("s_" .. def.id) .. "\n" .. PZ.t("t_" .. def.id)
                     if def.restart then tip = tip .. "\n" .. PZ.t("restartTip") end
+                    if def.experimental then tip = tip .. "\n" .. PZ.t("expTip") end
                     self:addRegion(LIST_X, ry2, listW, ROW_H, "setting", def.id, tip)
                     if hover then hoveredTip = tip end
                 end
@@ -275,7 +292,7 @@ function UI:render()
     local by = h - BOTTOM_H
     self:drawRect(0, by, w, BOTTOM_H, 1, 0.08, 0.09, 0.12)
     self:drawRect(0, by, w, 1, 1, 0.22, 0.28, 0.36)
-    local tip = hoveredTip or PZ.t("hoverHint")
+    local tip = hoveredTip or PZ.adaptiveStatusText()
     local lines = wrapText(tip, small, w - 28)
     local ty = by + 8
     for i = 1, math.min(#lines, 4) do
@@ -318,6 +335,13 @@ function UI:clickRegion(x, y, dir)
         PZ.ensureLoaded()
         PZ.cfg.autoApply = not PZ.cfg.autoApply
         PZ.saveConfig()
+        self:setStatus(PZ.t("saved"))
+    elseif r.kind == "adaptive" then
+        PZ.ensureLoaded()
+        PZ.cfg.adaptive = not PZ.cfg.adaptive
+        if not PZ.cfg.adaptive then PZ.adaptiveReset() end
+        PZ.saveConfig()
+        self:refreshVals()
         self:setStatus(PZ.t("saved"))
     elseif r.kind == "restore" then
         PZ.restoreOriginals()

@@ -59,7 +59,8 @@ end
 
 local eventCbs = {}
 local function mkEvent() return { Add = function(cb) table.insert(eventCbs, cb) end } end
-Events = { OnKeyPressed = mkEvent(), OnGameBoot = mkEvent(), OnGameStart = mkEvent() }
+Events = { OnKeyPressed = mkEvent(), OnGameBoot = mkEvent(), OnGameStart = mkEvent(),
+           OnTick = mkEvent(), OnMainMenuEnter = mkEvent() }
 keyBinding = {}
 Keyboard = { KEY_F8 = 66 }
 MainScreen = { create = function(self) self.created = true end }
@@ -118,9 +119,31 @@ local mouseX, mouseY = 0, 0
 function getMouseX() return mouseX end
 function getMouseY() return mouseY end
 
+-- world API stubs for adaptive mode
+local zombieCount = 0
+function getCell()
+    return { getZombieList = function(self)
+        return { size = function(self) return zombieCount end }
+    end }
+end
+local climate = { storm = false, rain = 0, fog = 0 }
+function getClimateManager()
+    return {
+        getIsThunderStorming = function(self) return climate.storm end,
+        getPrecipitationIntensity = function(self) return climate.rain end,
+        getFogIntensity = function(self) return climate.fog end,
+    }
+end
+local player = { vehicle = nil, getVehicle = function(self) return self.vehicle end }
+function getPlayer() return player end
+local fpsVal = 60
+function getPerformance()
+    return { getFPS = function(self) return fpsVal end }
+end
+
 -- ==== load mod files ====
 local base = "42/media/lua/client/HyperionPZ/"
-for _, f in ipairs({ "Strings.lua", "Core.lua", "UI.lua", "Hooks.lua" }) do
+for _, f in ipairs({ "Strings.lua", "Core.lua", "UI.lua", "Adaptive.lua", "Hooks.lua" }) do
     local chunk = assert(loadfile(base .. f))
     chunk()
 end
@@ -246,6 +269,110 @@ local ok2 = PZ.setValue(PZ.settingsById.ragdolls, 10)
 check(ok2 == false, "setValue safe on missing option")
 local n = PZ.applyPreset("perf")
 check(n == #PZ.settings - 1, "preset skips unavailable option")
+
+-- ==== adaptive mode ====
+PZ.adaptiveReset()
+PZ.applyPreset("balance")
+check(PZ.cfg.adaptive == false, "adaptive off by default")
+
+-- trigger detection
+zombieCount = 100
+climate.storm = true
+climate.rain = 0.8
+climate.fog = 0.7
+player.vehicle = { getSpeed = function(self) return 40 end }
+fpsVal = 20
+local reasons = PZ.adaptiveTriggers()
+local function hasReason(key)
+    for _, r in ipairs(reasons) do if r == key then return true end end
+    return false
+end
+check(hasReason("r_horde"), "horde trigger")
+check(hasReason("r_storm"), "storm trigger")
+check(hasReason("r_rain"), "rain trigger")
+check(hasReason("r_fog"), "fog trigger")
+check(hasReason("r_drive"), "driving trigger")
+check(hasReason("r_fps"), "low FPS trigger")
+
+zombieCount = 0
+climate.storm = false
+climate.rain = 0
+climate.fog = 0
+player.vehicle = nil
+fpsVal = 60
+check(#PZ.adaptiveTriggers() == 0, "calm when no triggers")
+
+-- hysteresis: engage after 2 loaded checks, not before
+PZ.adaptiveReset()
+store.lightingFps = 15
+PZ.adaptiveEvaluate(true, 100)
+check(PZ.adaptiveState.engaged == false, "no engage on first loaded check")
+PZ.adaptiveEvaluate(true, 101)
+check(PZ.adaptiveState.engaged == true, "engaged after 2 loaded checks")
+check(store.lightingFps == 5, "adaptive lowered lightingFps")
+check(store.corpseShadows == false, "adaptive disabled corpse shadows")
+check(PZ.adaptiveState.saved.lightingFps == 15, "user value saved for restore")
+
+-- disengage after 6 calm checks (cooldown respected)
+for t = 102, 106 do PZ.adaptiveEvaluate(false, t) end
+check(PZ.adaptiveState.engaged == true, "still engaged before 6 calm checks")
+PZ.adaptiveEvaluate(false, 107)
+check(PZ.adaptiveState.engaged == false, "disengaged after 6 calm checks")
+check(store.lightingFps == 15, "user value restored")
+check(store.corpseShadows == true, "corpse shadows restored")
+
+-- never raises above user's value
+PZ.adaptiveReset()
+store.lightingFps = 5
+PZ.adaptiveEvaluate(true, 200)
+PZ.adaptiveEvaluate(true, 201)
+check(PZ.adaptiveState.engaged == true, "engaged again")
+check(store.lightingFps == 5, "already-cheap value untouched")
+check(PZ.adaptiveState.saved.lightingFps == nil, "nothing saved for already-cheap value")
+
+-- user edit while engaged becomes the new restore target
+PZ.setCustom("lightingFps", 10)
+check(store.lightingFps == 5, "cheap value re-applied after user edit")
+PZ.adaptiveDisengage()
+check(store.lightingFps == 10, "user's new value restored, not the old one")
+
+-- reset restores and clears
+PZ.adaptiveReset()
+check(PZ.adaptiveState.engaged == false and PZ.adaptiveState.loadStreak == 0, "reset clears state")
+
+-- adaptive checkbox in UI + persistence
+PZ.openUI()
+mouseX, mouseY = PZ.ui:getAbsoluteX() + 100, PZ.ui:getAbsoluteY() + 100
+PZ.ui:render()
+local adRegion
+for _, r in ipairs(PZ.ui.regions) do
+    if r.kind == "adaptive" then adRegion = r end
+end
+check(adRegion ~= nil, "adaptive checkbox present in UI")
+if adRegion then
+    PZ.ui:clickRegion(adRegion.x + 5, adRegion.y + 5, 1)
+    check(PZ.cfg.adaptive == true, "adaptive enabled via UI")
+    PZ.saveConfig()
+    PZ.cfg = nil
+    PZ.ensureLoaded()
+    check(PZ.cfg.adaptive == true, "adaptive flag persisted")
+end
+
+-- experimental flags
+check(PZ.settingsById.ragdolls.experimental == true, "ragdolls marked experimental")
+check(PZ.settingsById.physicsHit.experimental == true, "physicsHit marked experimental")
+check(PZ.settingsById.searchModeEffect.experimental == true, "searchModeEffect marked experimental")
+check(PZ.settingsById.highResPlacedItems.experimental == true, "highResPlacedItems marked experimental")
+check(PZ.settingsById.lightingFps.experimental == nil, "stable option not marked experimental")
+
+-- new options applied by presets
+PZ.applyPreset("ultraperf")
+check(store.searchModeEffect == 3, "ultraperf disables search overlay")
+check(store.highResPlacedItems == false, "ultraperf disables HD placed items")
+
+-- status text
+PZ.cfg.adaptive = true
+check(string.find(PZ.adaptiveStatusText(), "Адаптив") ~= nil, "adaptive status localized")
 
 print(failures == 0 and "ALL TESTS PASSED" or ("FAILURES: " .. failures))
 if failures > 0 then os.exit(1) end

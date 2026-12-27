@@ -1,5 +1,5 @@
 name=HyperionPZ - FPS Optimizer
 id=HyperionPZ
-description=Performance optimizer for weak PCs and laptops (Build 42.x). Comfortable settings menu with 5 presets, per-setting tooltips (RU/EN), auto-apply and one-click restore. Open via the HyperionPZ button on the main menu or F8 in game.
+description=Performance optimizer for weak PCs and laptops (Build 42.x). Settings menu with 5 presets, 32 settings with RU/EN tooltips, adaptive mode (experimental) that lowers expensive settings during storms/hordes/driving and restores them after, auto-apply and one-click restore. Open via the HyperionPZ button on the main menu or F8 in game.
 poster=poster.png
 url=https://github.com/QuasarHeartofOmega/HyperionPZ
