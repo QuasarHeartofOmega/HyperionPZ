@@ -1,35 +1,47 @@
 -- HyperionPZ: adaptive mode (experimental)
--- Watches load triggers (storm, horde, rain, fog, driving, low FPS) and temporarily
--- lowers expensive runtime settings, restoring the user's values when load drops.
+-- Watches load triggers (storm, horde nearby, rain, fog, driving, low FPS) and
+-- temporarily lowers expensive runtime settings in two escalation stages,
+-- restoring the user's values stage by stage when the load drops.
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-local HORDE_COUNT = 80
+local HORDE_RADIUS = 35      -- tiles around the player (30-40 per design)
+local HORDE_COUNT = 30       -- zombies inside the radius = "horde nearby"
 local RAIN_LEVEL = 0.6
 local FOG_LEVEL = 0.6
 local DRIVE_SPEED = 20
 local FPS_FACTOR = 0.7
+local FPS_UNCAPPED = 60      -- absolute threshold when FPS is uncapped
 local ENGAGE_CHECKS = 2
 local DISENGAGE_CHECKS = 6
 local SWITCH_COOLDOWN = 5
+local ESCALATE_AFTER = 20    -- seconds of continuous low FPS -> stage 2
+local DEESCALATE_CHECKS = 4  -- calm checks before stage 2 -> stage 1
+local STAGE_COOLDOWN = 5
+local TARGET_RESTORE_CHECKS = 3
 
 -- cost(v): higher = more expensive. cheap: value applied under load.
+-- stage2: deeper cut applied on prolonged low FPS.
 local MANAGED = {
-    { id = "lightingFps", cheap = 5, cost = function(v) return v end },
-    { id = "puddles", cheap = 2, cost = function(v) return -v end },
-    { id = "reflections", cheap = 0, cost = function(v) return v end },
-    { id = "corpseShadows", cheap = 0, cost = function(v) return v end },
-    { id = "windEffects", cheap = 0, cost = function(v) return v end },
+    { id = "lightingFps",    cheap = 5, cost = function(v) return v end },
+    { id = "puddles",        cheap = 2, cost = function(v) return -v end, stage2 = 3 },
+    { id = "puddlesQuality", cheap = 1, cost = function(v) return -v end },
+    { id = "waterQuality",   cheap = 1, cost = function(v) return -v end, stage2 = 2 },
+    { id = "reflections",    cheap = 0, cost = function(v) return v end },
+    { id = "corpseShadows",  cheap = 0, cost = function(v) return v end },
+    { id = "windEffects",    cheap = 0, cost = function(v) return v end },
+}
+
+-- targeted actions: applied only while their specific reason is active
+local TARGETED = {
+    r_storm = { id = "noLightning",   cheap = 1, cost = function(v) return v end },
+    r_rain  = { id = "precipitation", cheap = 1, cost = function(v) return -v end },
 }
 
 local state = {
-    engaged = false,
-    saved = {},
-    reasons = {},
-    loadStreak = 0,
-    calmStreak = 0,
-    lastSwitch = 0,
-    lastCheck = 0,
+    engaged = false, stage = 0, saved = {}, reasons = {},
+    loadStreak = 0, calmStreak = 0, lastSwitch = 0, lastStageSwitch = 0,
+    lastCheck = 0, fpsLowSince = 0, fpsCalmStreak = 0, targetCalm = {},
 }
 PZ.adaptiveState = state
 
@@ -39,41 +51,66 @@ local function safe(fn)
     return nil
 end
 
+local function hasReason(reasons, key)
+    for _, r in ipairs(reasons) do if r == key then return true end end
+    return false
+end
+
+-- ---- FPS reading: probe getPerformance() every ~5s, fallback to FpsMeter ----
 local fpsGetter = nil
-local fpsProbed = false
+local lastProbe = 0
 
 local function readFPS()
-    if not fpsProbed then
-        fpsProbed = true
+    local now = os.time()
+    if not fpsGetter and now - lastProbe >= 5 then
+        lastProbe = now
         local perf = safe(function() return getPerformance() end)
         if perf then
-            for _, name in ipairs({ "getFPS", "getAverageFPS", "getFramerate" }) do
-                if perf[name] then
-                    local v = safe(function() return perf[name](perf) end)
-                    if type(v) == "number" and v > 0 then
-                        fpsGetter = name
-                        break
-                    end
+            -- NB: getFramerate() is the cap, NOT measured FPS - do not use it here.
+            for _, name in ipairs({ "getFPS", "getAverageFPS", "getMeasuredFPS" }) do
+                local v = safe(function() return perf[name](perf) end)
+                if type(v) == "number" and v > 0 then
+                    fpsGetter = name
+                    break
                 end
             end
         end
     end
-    if not fpsGetter then return nil end
-    local perf = safe(function() return getPerformance() end)
-    if not perf then return nil end
-    local v = safe(function() return perf[fpsGetter](perf) end)
-    if type(v) == "number" and v > 0 then return v end
+    if fpsGetter then
+        local perf = safe(function() return getPerformance() end)
+        local v = perf and safe(function() return perf[fpsGetter](perf) end)
+        if type(v) == "number" and v > 0 then return v end
+    end
+    if PZ.getMeasuredFPS then return PZ.getMeasuredFPS() end
     return nil
 end
 
--- returns reasons table (list of localization keys), empty when calm
+-- ---- triggers ----
+local function hordeNear()
+    local player = safe(function() return getPlayer() end)
+    local cell = safe(function() return getCell() end)
+    if not player or not cell then return false end
+    local list = safe(function() return cell:getZombieList() end)
+    if not list then return false end
+    local px, py = player:getX(), player:getY()
+    local r2 = HORDE_RADIUS * HORDE_RADIUS
+    local n = 0
+    local ok = pcall(function()
+        for i = 0, list:size() - 1 do
+            local z = list:get(i)
+            local dx, dy = z:getX() - px, z:getY() - py
+            if dx * dx + dy * dy <= r2 then
+                n = n + 1
+                if n >= HORDE_COUNT then return end
+            end
+        end
+    end)
+    return ok and n >= HORDE_COUNT
+end
+
 function PZ.adaptiveTriggers()
     local reasons = {}
-
-    local n = safe(function() return getCell():getZombieList():size() end)
-    if type(n) == "number" and n >= HORDE_COUNT then
-        table.insert(reasons, "r_horde")
-    end
+    if hordeNear() then table.insert(reasons, "r_horde") end
 
     local cm = safe(function() return getClimateManager() end)
     if cm then
@@ -100,33 +137,94 @@ function PZ.adaptiveTriggers()
 
     local fps = readFPS()
     if fps then
-        local cap = PZ.getValue(PZ.settingsById.fpsCap) or 60
-        if cap <= 0 then cap = 60 end
-        if fps < cap * FPS_FACTOR then
-            table.insert(reasons, "r_fps")
+        local threshold
+        if PZ.getValue(PZ.settingsById.uncapped) == 1 then
+            threshold = FPS_UNCAPPED
+        else
+            local cap = PZ.getValue(PZ.settingsById.fpsCap) or 60
+            if cap <= 0 then cap = 60 end
+            threshold = cap * FPS_FACTOR
         end
+        if fps < threshold then table.insert(reasons, "r_fps") end
     end
-
     return reasons
 end
 
-local function applyManaged(cheap)
+-- ---- persistence of the interrupted-adaptive snapshot ----
+local function persist()
+    PZ.ensureLoaded()
+    local copy = {}
+    for id, v in pairs(state.saved) do copy[id] = v end
+    PZ.cfg.adaptiveSaved = copy
+    PZ.cfg.adaptiveStage = state.stage
+    PZ.saveConfig()
+end
+
+function PZ.adaptiveRestoreInterrupted()
+    PZ.ensureLoaded()
+    local saved = PZ.cfg.adaptiveSaved
+    if not saved or not next(saved) then return 0 end
+    local n = 0
+    for id, v in pairs(saved) do
+        local def = PZ.settingsById[id]
+        if def and PZ.available(def) and PZ.setValue(def, v) then n = n + 1 end
+    end
+    PZ.cfg.adaptiveSaved = {}
+    PZ.cfg.adaptiveStage = 0
+    PZ.saveConfig()
+    PZ.saveOptions()
+    return n
+end
+
+-- ---- applying / restoring managed settings ----
+local function applyManaged(stage)
     local changed = false
     for _, m in ipairs(MANAGED) do
         local def = PZ.settingsById[m.id]
         if def and PZ.available(def) then
             local cur = PZ.getValue(def)
             if cur ~= nil then
-                if cheap then
-                    if m.cost(cur) > m.cost(m.cheap) then
-                        state.saved[m.id] = cur
+                local cheap = (stage == 2 and m.stage2) or m.cheap
+                if m.cost(cur) > m.cost(cheap) then
+                    if state.saved[m.id] == nil then state.saved[m.id] = cur end
+                    if PZ.setValue(def, cheap) then changed = true end
+                elseif stage == 1 and m.stage2 and state.saved[m.id] ~= nil then
+                    -- de-escalation: move back toward the user's value, but not
+                    -- above the stage-1 cheap value
+                    local saved = state.saved[m.id]
+                    if m.cost(saved) <= m.cost(m.cheap) then
+                        if PZ.setValue(def, saved) then changed = true end
+                        state.saved[m.id] = nil
+                    elseif cur ~= m.cheap then
                         if PZ.setValue(def, m.cheap) then changed = true end
                     end
-                else
-                    local saved = state.saved[m.id]
-                    if saved ~= nil and saved ~= cur then
-                        if PZ.setValue(def, saved) then changed = true end
-                    end
+                end
+            end
+        end
+    end
+    if changed then PZ.saveOptions() end
+    return changed
+end
+
+local function applyTargeted(reasons)
+    local changed = false
+    for reason, t in pairs(TARGETED) do
+        local def = PZ.settingsById[t.id]
+        if def and PZ.available(def) then
+            local cur = PZ.getValue(def)
+            if hasReason(reasons, reason) then
+                state.targetCalm[t.id] = 0
+                if cur ~= nil and t.cost(cur) > t.cost(t.cheap) then
+                    if state.saved[t.id] == nil then state.saved[t.id] = cur end
+                    if PZ.setValue(def, t.cheap) then changed = true end
+                end
+            elseif state.saved[t.id] ~= nil then
+                local calm = (state.targetCalm[t.id] or 0) + 1
+                state.targetCalm[t.id] = calm
+                if calm >= TARGET_RESTORE_CHECKS then
+                    if PZ.setValue(def, state.saved[t.id]) then changed = true end
+                    state.saved[t.id] = nil
+                    state.targetCalm[t.id] = nil
                 end
             end
         end
@@ -141,16 +239,29 @@ function PZ.adaptiveEngage(reasons)
         return
     end
     state.reasons = reasons or {}
-    applyManaged(true)
+    state.stage = 1
+    applyManaged(1)
+    applyTargeted(state.reasons)
     state.engaged = true
+    persist()
 end
 
 function PZ.adaptiveDisengage()
     if not state.engaged then return end
-    applyManaged(false)
+    local changed = false
+    for id, v in pairs(state.saved) do
+        local def = PZ.settingsById[id]
+        if def and PZ.available(def) and PZ.setValue(def, v) then changed = true end
+    end
+    if changed then PZ.saveOptions() end
     state.saved = {}
+    state.targetCalm = {}
     state.engaged = false
+    state.stage = 0
     state.reasons = {}
+    state.fpsLowSince = 0
+    state.fpsCalmStreak = 0
+    persist()
 end
 
 function PZ.adaptiveReset()
@@ -158,7 +269,12 @@ function PZ.adaptiveReset()
     state.loadStreak = 0
     state.calmStreak = 0
     state.lastSwitch = 0
+    state.lastStageSwitch = 0
     state.lastCheck = 0
+    state.fpsLowSince = 0
+    state.fpsCalmStreak = 0
+    state.targetCalm = {}
+    persist()
 end
 
 -- hysteresis: engage after ENGAGE_CHECKS loaded checks, disengage after
@@ -185,12 +301,41 @@ function PZ.adaptiveTick()
     PZ.ensureLoaded()
     if not PZ.cfg.adaptive then return end
     if not getPlayer or not getPlayer() then return end
-    local now = os.time()
+    local now = PZ._adaptiveNowOverride or os.time()
     if now == state.lastCheck then return end
     state.lastCheck = now
     local reasons = PZ.adaptiveTriggers()
     state.reasons = reasons
     PZ.adaptiveEvaluate(#reasons > 0, now)
+
+    if state.engaged then
+        local hasFps = hasReason(reasons, "r_fps")
+        if hasFps then
+            state.fpsCalmStreak = 0
+            if state.fpsLowSince == 0 then state.fpsLowSince = now end
+            if state.stage == 1 and now - state.fpsLowSince >= ESCALATE_AFTER
+                and now - state.lastStageSwitch >= STAGE_COOLDOWN then
+                state.stage = 2
+                applyManaged(2)
+                state.lastStageSwitch = now
+                persist()
+            end
+        else
+            state.fpsLowSince = 0
+            if state.stage == 2 then
+                state.fpsCalmStreak = state.fpsCalmStreak + 1
+                if state.fpsCalmStreak >= DEESCALATE_CHECKS
+                    and now - state.lastStageSwitch >= STAGE_COOLDOWN then
+                    state.stage = 1
+                    applyManaged(1)
+                    state.lastStageSwitch = now
+                    state.fpsCalmStreak = 0
+                    persist()
+                end
+            end
+        end
+        if applyTargeted(reasons) then persist() end
+    end
 end
 
 -- user manually changed a managed setting while engaged: keep the new value
@@ -200,11 +345,27 @@ function PZ.onUserChanged(id, value)
     for _, m in ipairs(MANAGED) do
         if m.id == id then
             state.saved[id] = value
+            local cheap = (state.stage == 2 and m.stage2) or m.cheap
             local def = PZ.settingsById[id]
-            if def and m.cost(value) > m.cost(m.cheap) then
-                PZ.setValue(def, m.cheap)
+            if def and m.cost(value) > m.cost(cheap) then
+                PZ.setValue(def, cheap)
                 PZ.saveOptions()
             end
+            persist()
+            return
+        end
+    end
+    for reason, t in pairs(TARGETED) do
+        if t.id == id then
+            state.saved[id] = value
+            if hasReason(state.reasons, reason) then
+                local def = PZ.settingsById[id]
+                if def and t.cost(value) > t.cost(t.cheap) then
+                    PZ.setValue(def, t.cheap)
+                    PZ.saveOptions()
+                end
+            end
+            persist()
             return
         end
     end
@@ -219,6 +380,7 @@ function PZ.adaptiveStatusText()
             table.insert(parts, PZ.t(r))
         end
         local txt = PZ.t("adaptiveActive")
+        if state.stage == 2 then txt = txt .. " [" .. PZ.t("adaptiveStage2") .. "]" end
         if #parts > 0 then txt = txt .. " (" .. table.concat(parts, ", ") .. ")" end
         return txt
     end
