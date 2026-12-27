@@ -1,0 +1,6 @@
+version=1
+id=
+title=HyperionPZ - FPS Optimizer (B42)
+description=Performance optimizer for weak PCs and laptops. 5 presets, 30 settings with RU/EN tooltips, auto-apply, one-click restore. Open via main menu button or F8.
+tags=Build 42;Misc;Performance
+visibility=public
