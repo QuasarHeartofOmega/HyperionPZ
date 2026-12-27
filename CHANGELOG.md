@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.2.1
+
+### Fixed
+- **Console-spam / empty settings window (Build 42).** `PZ.available()` probed a
+  getter by *calling* it (`obj[def.get](obj)`). On B42's Kahlua2, invoking a
+  member that does not exist throws a `java.lang.RuntimeException`
+  ("Object tried to call nil") that `KahluaThread.flushErrorMessage` logs with a
+  full stack trace **even inside `pcall`**. Because the probe runs once per
+  setting on every render frame, a single renamed/removed engine API flooded
+  `console.txt` (492 tracebacks in one session) and aborted the `UI:render`
+  pcall early — so the settings list and right column never drew ("нет строк
+  настроек / всё серое"). The 1.2.0 change swapped indexing for a method call,
+  which is what introduced the spam; it is now reverted to the proven, silent
+  pattern used by `getValue`/`setValue`: index the member, return `false` when
+  it is `nil`, and only then call it inside `pcall`.
+- Hardened the same call-nil-on-pcall pattern in `Adaptive.lua` (FPS probing,
+  `getZombieList`, climate `getIsThunderStorming`/`getPrecipitationIntensity`/
+  `getFogIntensity`, and `getPlayer():getVehicle()` when the player is absent)
+  via a `callIf` helper that never invokes a missing member — previously these
+  could spam the console every tick when adaptive mode was enabled on a build
+  where any of those APIs had been renamed.
+- `PZ.getValue`/`PZ.setValue` on a setting whose accessor is missing are now
+  also covered by a regression test that asserts **zero** swallowed exceptions.
+
+### Tests
+- `tests/harness.lua` now counts every exception a `pcall` catches (`H.caught`),
+  modelling Kahlua's "log even when caught" behaviour that plain Lua 5.1 hides.
+  `smoke_test.lua` asserts `available()`/`getValue()`/`setValue()` on a removed
+  engine method leave `H.caught` unchanged — this reproduces the shipped bug and
+  prevents it from returning (verified: the old probe fails the new assertion).
+
 ## 1.2.0
 
 ### Fixed

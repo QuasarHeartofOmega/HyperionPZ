@@ -51,6 +51,17 @@ local function safe(fn)
     return nil
 end
 
+-- Kahlua-safe method call: only invoke a member when it actually exists. B42's
+-- Kahlua2 logs a full stack trace for a "call nil" Java exception even when the
+-- call is wrapped in pcall, so probing renamed/removed engine APIs must never
+-- index-then-call blindly.
+local function callIf(obj, name)
+    if obj == nil or obj[name] == nil then return nil end
+    local ok, v = pcall(obj[name], obj)
+    if ok then return v end
+    return nil
+end
+
 local function hasReason(reasons, key)
     for _, r in ipairs(reasons) do if r == key then return true end end
     return false
@@ -67,8 +78,10 @@ local function readFPS()
         local perf = safe(function() return getPerformance() end)
         if perf then
             -- NB: getFramerate() is the cap, NOT measured FPS - do not use it here.
+            -- Index each candidate and skip nil: invoking a missing member raises a
+            -- Java exception that Kahlua logs even inside pcall (console spam).
             for _, name in ipairs({ "getFPS", "getAverageFPS", "getMeasuredFPS" }) do
-                local v = safe(function() return perf[name](perf) end)
+                local v = callIf(perf, name)
                 if type(v) == "number" and v > 0 then
                     fpsGetter = name
                     break
@@ -78,7 +91,7 @@ local function readFPS()
     end
     if fpsGetter then
         local perf = safe(function() return getPerformance() end)
-        local v = perf and safe(function() return perf[fpsGetter](perf) end)
+        local v = perf and callIf(perf, fpsGetter)
         if type(v) == "number" and v > 0 then return v end
     end
     if PZ.getMeasuredFPS then return PZ.getMeasuredFPS() end
@@ -90,7 +103,7 @@ local function hordeNear()
     local player = safe(function() return getPlayer() end)
     local cell = safe(function() return getCell() end)
     if not player or not cell then return false end
-    local list = safe(function() return cell:getZombieList() end)
+    local list = callIf(cell, "getZombieList")
     if not list then return false end
     local px, py = player:getX(), player:getY()
     local r2 = HORDE_RADIUS * HORDE_RADIUS
@@ -114,22 +127,23 @@ function PZ.adaptiveTriggers()
 
     local cm = safe(function() return getClimateManager() end)
     if cm then
-        if safe(function() return cm:getIsThunderStorming() end) == true then
+        if callIf(cm, "getIsThunderStorming") == true then
             table.insert(reasons, "r_storm")
         end
-        local rain = safe(function() return cm:getPrecipitationIntensity() end)
+        local rain = callIf(cm, "getPrecipitationIntensity")
         if type(rain) == "number" and rain > RAIN_LEVEL then
             table.insert(reasons, "r_rain")
         end
-        local fog = safe(function() return cm:getFogIntensity() end)
+        local fog = callIf(cm, "getFogIntensity")
         if type(fog) == "number" and fog > FOG_LEVEL then
             table.insert(reasons, "r_fog")
         end
     end
 
-    local vehicle = safe(function() return getPlayer():getVehicle() end)
+    local p = safe(function() return getPlayer() end)
+    local vehicle = p and callIf(p, "getVehicle")
     if vehicle then
-        local speed = safe(function() return vehicle:getSpeed() end)
+        local speed = callIf(vehicle, "getSpeed")
         if type(speed) ~= "number" or speed > DRIVE_SPEED then
             table.insert(reasons, "r_drive")
         end

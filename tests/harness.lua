@@ -3,6 +3,24 @@ local H = {}
 _G.HyperionTest = H
 
 H.failures = 0
+
+-- Kahlua behaves unlike stock Lua: a java.lang.RuntimeException raised by
+-- calling a nil member is STILL dumped as a full stack trace to the console by
+-- KahluaThread.flushErrorMessage even when the call is wrapped in pcall. Plain
+-- Lua 5.1 swallows it silently, so the original bug (492 traces/scene in
+-- console.txt) passed CI unnoticed. Count every exception that pcall catches so
+-- a regression test can assert the probe NEVER triggers one: H.caught must stay
+-- 0 across availability/getValue/setValue on missing engine members.
+H.caught = 0
+do
+    local realPcall = _G.pcall
+    local unpack = table.unpack or unpack
+    _G.pcall = function(...)
+        local r = { realPcall(...) }
+        if not r[1] then H.caught = H.caught + 1 end
+        return unpack(r)
+    end
+end
 function H.check(cond, msg)
     if cond then print("PASS: " .. msg)
     else H.failures = H.failures + 1; print("FAIL: " .. msg) end

@@ -144,10 +144,18 @@ local savedGetter = H.core.getMaxActiveRagdolls
 local savedSetter = H.core.setMaxActiveRagdolls
 H.core.getMaxActiveRagdolls = nil
 H.core.setMaxActiveRagdolls = nil
+-- Regression guard for console.txt (Build 42): a probe that index-then-CALLS a
+-- missing getter raises a "call nil" exception that Kahlua logs every render
+-- frame. In this harness every pcall that swallows an exception bumps H.caught,
+-- so the delta must be ZERO: available()/getValue()/setValue() must detect a
+-- missing member WITHOUT ever invoking a nil value.
+local caughtBefore = H.caught
 check(PZ.available(PZ.settingsById.ragdolls) == false, "missing getter detected by probe")
+check(PZ.getValue(PZ.settingsById.ragdolls) == nil, "getValue safe on missing option")
 check(PZ.setValue(PZ.settingsById.ragdolls, 10) == false, "setValue safe on missing option")
 local n2 = PZ.applyPreset("perf")
 check(n2 == 33, "preset skips unavailable option")
+check(H.caught == caughtBefore, "no nil method invoked (Kahlua console-spam guard)")
 H.core.getMaxActiveRagdolls = savedGetter
 H.core.setMaxActiveRagdolls = savedSetter
 

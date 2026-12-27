@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.2.0"
+PZ.version = "1.2.1"
 PZ.configFile = "HyperionPZ.ini"
 
 local okCore, JavaCore = pcall(require, "zombie/core/Core")
@@ -233,12 +233,23 @@ local function accessorObj(def)
     return nil
 end
 
--- Availability probe: pcall-CALL the getter, never index getCore()[def.get].
+-- Availability probe: INDEX the getter and check it for nil BEFORE calling it.
+-- On Build 42's Kahlua2, invoking a member that does not exist
+-- (obj[def.get](obj)) raises a java.lang.RuntimeException ("Object tried to
+-- call nil") that KahluaThread.flushErrorMessage logs with a full stack trace
+-- EVEN when the call is wrapped in pcall. Because PZ.available() runs once per
+-- setting on every UI render frame, that produced hundreds of console stack
+-- traces and aborted the render pcall early (the settings list and right
+-- column never drew). Indexing a missing member returns nil without throwing
+-- (the same proven pattern PZ.getValue/PZ.setValue rely on), so checking for
+-- nil first never triggers the exception. Mirrors getValue exactly.
 function PZ.available(def)
+    if not def.get then return false end
     local obj = accessorObj(def)
-    if not obj or not def.get then return false end
-    local ok = pcall(function() return obj[def.get](obj) end)
-    return ok
+    if not obj then return false end
+    local m = obj[def.get]
+    if m == nil then return false end
+    return pcall(m, obj)
 end
 
 -- ---- far zoom limiter (string-array option "50;75;125;150;...") ----
