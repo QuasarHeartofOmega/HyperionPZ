@@ -6,12 +6,12 @@ PZ.ensureLoaded()
 check(PZ.getLang() == "ru", "language auto-detected as ru")
 check(PZ.t("preset_ultraperf") == "Ультра-производительность", "RU strings resolve via getText")
 check(#keyBinding == 1 and keyBinding[1].key == 66, "F8 keybinding registered once")
-check(#PZ.settings == 34, "34 settings defined")
-check(PZ.availableCount() == 34, "all 34 settings available via pcall probe")
+check(#PZ.settings == 39, "39 settings defined")
+check(PZ.availableCount() == 39, "all 39 settings available via pcall probe")
 
 -- preset apply
 local applied, restart = PZ.applyPreset("ultraperf")
-check(applied == 34, "all 34 settings applied (" .. tostring(applied) .. ")")
+check(applied == 39, "all 39 settings applied (" .. tostring(applied) .. ")")
 check(store.lightingFps == 5, "ultraperf lightingFps=5")
 check(store.lightingQuality == 3, "ultraperf lightingQuality lowest (perf API)")
 check(store.skybox == 0, "ultraperf static sky")
@@ -154,7 +154,7 @@ check(PZ.available(PZ.settingsById.ragdolls) == false, "missing getter detected 
 check(PZ.getValue(PZ.settingsById.ragdolls) == nil, "getValue safe on missing option")
 check(PZ.setValue(PZ.settingsById.ragdolls, 10) == false, "setValue safe on missing option")
 local n2 = PZ.applyPreset("perf")
-check(n2 == 33, "preset skips unavailable option")
+check(n2 == 38, "preset skips unavailable option")
 check(H.caught == caughtBefore, "no nil method invoked (Kahlua console-spam guard)")
 H.core.getMaxActiveRagdolls = savedGetter
 H.core.setMaxActiveRagdolls = savedSetter

@@ -63,6 +63,16 @@ end
 
 Events.OnGameBoot.Add(function()
     PZ.ensureLoaded()
+    -- v1.3.0: sync internal performance settings to their runtime state objects
+    if PZ.cfg and PZ.cfg.internal then
+        for id, v in pairs(PZ.cfg.internal) do
+            if id == "smartGC" then PZ.gcState.enabled = (v == 1) end
+            if id == "entityCulling" then PZ.cullingState.enabled = (v == 1) end
+            if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(v) or 40 end
+            if id == "uiThrottle" then PZ.uiThrottleEnabled = (v == 1) end
+            if id == "preemptiveScaling" then PZ.preemptiveEnabled = (v == 1) end
+        end
+    end
 end)
 
 Events.OnGameStart.Add(function()
@@ -70,10 +80,48 @@ Events.OnGameStart.Add(function()
     -- restore values if the game was closed while adaptive mode was engaged
     if PZ.adaptiveRestoreInterrupted then PZ.adaptiveRestoreInterrupted() end
     PZ.applySaved()
+    -- v1.3.0: reset preemptive state on new game/session
+    if PZ.preemptiveState then
+        PZ.preemptiveState.active = false
+        PZ.preemptiveState.savedBeforePreemptive = nil
+    end
+end)
+
+-- v1.3.0: ENTITY CULLING UPDATE HOOK [E]
+-- Wraps IsoZombie:update() to skip the function body for culled zombies.
+-- Uses a safe override pattern: store the original, call it conditionally.
+-- If IsoZombie is not yet available at boot (common in B42), the hook is
+-- deferred to OnGameStart when the Lua classes are fully loaded.
+local function installCullingHook()
+    if type(IsoZombie) == "table" and IsoZombie.update and not IsoZombie._hyperionOrigUpdate then
+        IsoZombie._hyperionOrigUpdate = IsoZombie.update
+        function IsoZombie:update()
+            -- Only skip if culling is active AND this zombie was marked culled
+            if PZ.cullingState.enabled and not PZ.cullingState._disabled and self.__hyperionCulled then
+                return  -- skip AI/pathfinding/animation update
+            end
+            -- Clear the flag so re-activation works after conditions change
+            if self.__hyperionCulled then self.__hyperionCulled = nil end
+            return IsoZombie._hyperionOrigUpdate(self)
+        end
+    end
+end
+
+-- Attempt immediately (may work if script order puts us after class defs)
+pcall(installCullingHook)
+-- And retry on game start (guaranteed classes are loaded by then)
+Events.OnGameStart.Add(function()
+    pcall(installCullingHook)
 end)
 
 Events.OnTick.Add(function()
     if PZ.adaptiveTick then PZ.adaptiveTick() end
+    -- v1.3.0: smart garbage collection (timer-gated internally)
+    if PZ.smartGC then pcall(PZ.smartGC) end
+    -- v1.3.0: experimental entity culling (timer-gated, pcall-protected internally)
+    if PZ.entityCullingTick then pcall(PZ.entityCullingTick) end
+    -- v1.3.0: preemptive zone/weather scaling (p-call protected internally)
+    if PZ.preemptiveDowngrade then pcall(PZ.preemptiveDowngrade) end
 end)
 
 if Events.OnMainMenuEnter then

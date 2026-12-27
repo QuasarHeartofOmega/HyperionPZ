@@ -14,6 +14,168 @@ local function tableNonEmpty(t)
     return false
 end
 
+-- ========================================================================
+-- v1.3.0: PREEMPTIVE SCALING (Solution 4) [E]
+-- ========================================================================
+-- Instead of waiting for FPS to actually drop, proactively downgrade settings
+-- when the player enters a known "heavy" zone (e.g. city center) OR a weather
+-- event is detected that precedes FPS degradation (thunderstorm/heavy rain).
+-- Restores settings gradually when conditions normalize.
+PZ.preemptiveEnabled = false
+
+local PREEMPTIVE_CONFIG = {
+    -- Louisville center coordinates (tile-based). Map is roughly 0-1000 x 0-700.
+    -- Central Muldraugh/Milton area. Adjust per map layout.
+    heavyZones = {
+        { name = "louisville_center", cx = 500, cy = 350, radius = 60 },
+        { name = "west_ridge_junction", cx = 250, cy = 200, radius = 35 },
+    },
+    -- Weather levels that trigger preemptive action
+    weatherTriggers = {
+        { event = "Thunderstorm", action = "downgrade", priority = 2 },
+        { event = "HeavyRain", action = "downgrade", priority = 1 },
+        { event = "DenseFog", action = "downgrade", priority = 1 },
+    },
+    -- Settings to apply in preemptive mode (same targets as adaptive cheap)
+    preemptiveValues = {
+        lightingFps = 5,
+        puddles = 3,         -- PUD_NONE
+        waterQuality = 2,
+        reflections = 0,
+        corpseShadows = 0,
+        windEffects = 0,
+        precipitation = 2,   -- never (during storm)
+    },
+    -- Hysteresis: stay downgraded for N seconds after leaving heavy zone
+    COOLDOWN_SECONDS = 15,
+    -- Restore gradually: one setting every N seconds
+    RESTORE_INTERVAL = 2,
+}
+
+local preemptiveState = {
+    active = false,
+    zoneTriggered = false,
+    weatherTriggered = false,
+    savedBeforePreemptive = nil,
+    lastTrigger = 0,
+    lastRestore = 0,
+    restoreQueue = {},
+    _disabled = false,
+}
+PZ.preemptiveState = preemptiveState
+
+local function inHeavyZone(px, py)
+    for _, zone in ipairs(PREEMPTIVE_CONFIG.heavyZones) do
+        local dx, dy = px - zone.cx, py - zone.cy
+        if dx * dx + dy * dy <= zone.radius * zone.radius then
+            return zone.name
+        end
+    end
+    return nil
+end
+
+local function getWeatherTrigger()
+    if type(getClimateManager) ~= "function" then return nil end
+    local ok, cm = pcall(getClimateManager)
+    if not ok or cm == nil then return nil end
+    -- Check thunderstorm first (higher priority)
+    local stormM = cm.getIsThunderStorming
+    if stormM ~= nil then
+        local ok2, v = pcall(stormM, cm)
+        if ok2 and v == true then return "Thunderstorm" end
+    end
+    -- Check heavy rain intensity
+    local rainM = cm.getPrecipitationIntensity
+    if rainM ~= nil then
+        local ok2, v = pcall(rainM, cm)
+        if ok2 and type(v) == "number" and v > 0.75 then return "HeavyRain" end
+    end
+    -- Check fog
+    local fogM = cm.getFogIntensity
+    if fogM ~= nil then
+        local ok2, v = pcall(fogM, cm)
+        if ok2 and type(v) == "number" and v > 0.65 then return "DenseFog" end
+    end
+    return nil
+end
+
+function PZ.preemptiveDowngrade()
+    if not PZ.preemptiveEnabled or preemptiveState._disabled then return end
+    if type(getPlayer) ~= "function" then return end
+
+    local ok, err = pcall(function()
+        local player = getPlayer()
+        if player == nil then return end
+        local px, py = player:getX(), player:getY()
+        local now = os.time()
+
+        -- Evaluate conditions
+        local zoneName = inHeavyZone(px, py)
+        local weatherEvent = getWeatherTrigger()
+
+        preemptiveState.zoneTriggered = (zoneName ~= nil)
+        preemptiveState.weatherTriggered = (weatherEvent ~= nil)
+
+        local shouldActivate = preemptiveState.zoneTriggered or preemptiveState.weatherTriggered
+
+        if shouldActivate and not preemptiveState.active then
+            -- PREEMPTIVE DOWNGRADE: act BEFORE the FPS drops
+            preemptiveState.active = true
+            preemptiveState.lastTrigger = now
+            preemptiveState.savedBeforePreemptive = {}
+
+            for id, cheap in pairs(PREEMPTIVE_CONFIG.preemptiveValues) do
+                local def = PZ.settingsById[id]
+                if def and PZ.available(def) then
+                    local current = PZ.getValue(def)
+                    if current ~= nil and current ~= cheap then
+                        preemptiveState.savedBeforePreemptive[id] = current
+                        PZ.setValue(def, cheap)
+                    end
+                end
+            end
+            PZ.saveOptions()
+            print("[HyperionPZ] Preemptive downgrade activated"
+                .. (zoneName and " (zone: " .. zoneName .. ")" or "")
+                .. (weatherEvent and " (weather: " .. weatherEvent .. ")" or ""))
+
+        elseif not shouldActivate and preemptiveState.active then
+            -- Cooldown: don't restore immediately, wait for stability
+            if now - preemptiveState.lastTrigger < PREEMPTIVE_CONFIG.COOLDOWN_SECONDS then
+                return
+            end
+            -- Gradually restore saved settings
+            if now - preemptiveState.lastRestore < PREEMPTIVE_CONFIG.RESTORE_INTERVAL then
+                return
+            end
+            preemptiveState.lastRestore = now
+
+            if preemptiveState.savedBeforePreemptive then
+                for id, original in pairs(preemptiveState.savedBeforePreemptive) do
+                    local def = PZ.settingsById[id]
+                    if def and PZ.available(def) then
+                        PZ.setValue(def, original)
+                        preemptiveState.savedBeforePreemptive[id] = nil
+                        PZ.saveOptions()
+                        return  -- restore one setting per interval (smooth)
+                    end
+                end
+            end
+            -- All restored
+            if not tableNonEmpty(preemptiveState.savedBeforePreemptive or {}) then
+                preemptiveState.active = false
+                preemptiveState.savedBeforePreemptive = nil
+                print("[HyperionPZ] Preemptive settings restored")
+            end
+        end
+    end)
+
+    if not ok then
+        preemptiveState._disabled = true
+        print("[HyperionPZ] Preemptive scaling disabled due to error: " .. tostring(err))
+    end
+end
+
 local HORDE_RADIUS = 35      -- tiles around the player (30-40 per design)
 local HORDE_COUNT = 30       -- zombies inside the radius = "horde nearby"
 local RAIN_LEVEL = 0.6

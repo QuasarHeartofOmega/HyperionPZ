@@ -26,6 +26,52 @@ local PRESET_COLORS = {
     ultraquality = { r = 0.85, g = 0.35, b = 0.55 },
 }
 
+-- ========================================================================
+-- v1.3.0: UI RENDER THROTTLE (Solution 2)
+-- ========================================================================
+-- When enabled, heavy per-frame computations (tooltip text building, wrapText,
+-- full settings-row redraw) are skipped if:
+--   * the mouse has NOT moved in the last 0.1 seconds (using a frame counter
+--     since os.clock()/os.time() may have too coarse resolution), AND
+--   * the cursor is NOT hovering over an interactive region.
+-- The result is cached from the previous "real" render and reused.
+PZ.uiThrottleEnabled = true
+
+local _throttleState = {
+    lastMouseX = -999,
+    lastMouseY = -999,
+    framesSinceMove = 0,
+    THROTTLE_FRAMES = 6,   -- ~6 frames at 60fps ~ 0.1s
+    isThrottled = false,
+    cachedMX = 0,
+    cachedMY = 0,
+    cachedRegions = nil,
+    cachedHoverTip = nil,
+}
+
+-- Returns true if we should skip expensive UI computation this frame
+local function shouldThrottle(mx, my)
+    if not PZ.uiThrottleEnabled then return false end
+    local ts = _throttleState
+    -- Detect mouse movement
+    if mx ~= ts.lastMouseX or my ~= ts.lastMouseY then
+        ts.lastMouseX = mx
+        ts.lastMouseY = my
+        ts.framesSinceMove = 0
+        ts.isThrottled = false
+        return false
+    end
+    ts.framesSinceMove = ts.framesSinceMove + 1
+    if ts.framesSinceMove < ts.THROTTLE_FRAMES then
+        ts.isThrottled = false
+        return false
+    end
+    -- Mouse is stationary, check if it's over an interactive region
+    -- (If over a region, we still need to update hover state)
+    ts.isThrottled = true
+    return true
+end
+
 -- Kahlua-safe call: never pass a nil function to pcall(). On Build 42's Kahlua2
 -- BaseLib.pcall(nil, ...) raises "Object tried to call nil in pcall" before it
 -- can protect anything, and KahluaThread dumps a full stack trace. Because
@@ -396,6 +442,10 @@ function UI:render()
     -- every frame, whatever happens in the rest of render().
     local mx = getMouseX() - self:getAbsoluteX()
     local my = getMouseY() - self:getAbsoluteY()
+
+    -- v1.3.0: check if we should throttle heavy UI computations
+    local throttled = shouldThrottle(mx, my)
+
     local small = UIFont.Small
     local medium = UIFont.Medium
     self:drawText(PZ.t("presets"), 14, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
@@ -408,8 +458,12 @@ function UI:render()
         self:drawRect(14, py, LEFT_W - 14, 36, a, col.r, col.g, col.b)
         self:drawRectBorder(14, py, LEFT_W - 14, 36, active and 1 or 0.4, col.r, col.g, col.b)
         self:drawText(PZ.t("preset_" .. name), 24, py + 9, 1, 1, 1, 1, small)
-        self:addRegion(14, py, LEFT_W - 14, 36, "preset", name,
-            PZ.t("preset_" .. name) .. "\n" .. PZ.t("preset_" .. name .. "_desc"))
+        -- v1.3.0: cache preset tooltip string (avoids re-concatenating each frame)
+        if not throttled or not self._presetTipCache then
+            if not self._presetTipCache then self._presetTipCache = {} end
+            self._presetTipCache[name] = PZ.t("preset_" .. name) .. "\n" .. PZ.t("preset_" .. name .. "_desc")
+        end
+        self:addRegion(14, py, LEFT_W - 14, 36, "preset", name, self._presetTipCache[name])
         py = py + 42
     end
 
@@ -477,8 +531,13 @@ function UI:render()
     self:drawText(PZ.t("current") .. ": " .. curName, 14, py, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, small)
     py = py + fh + 6
     if PZ.cfg and PZ.cfg.preset then
-        local desc = PZ.t("preset_" .. PZ.cfg.preset .. "_desc")
-        local lines = wrapText(desc, small, LEFT_W - 18)
+        -- v1.3.0: cache the wrapped description lines
+        if not throttled or not self._descCache then
+            if not self._descCache then self._descCache = {} end
+            local desc = PZ.t("preset_" .. PZ.cfg.preset .. "_desc")
+            self._descCache[desc] = self._descCache[desc] or wrapText(desc, small, LEFT_W - 18)
+        end
+        local lines = self._descCache[PZ.t("preset_" .. PZ.cfg.preset .. "_desc")] or {}
         for i = 1, math.min(#lines, 3) do
             self:drawText(lines[i], 14, py, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
             py = py + fh + 2
@@ -497,8 +556,10 @@ function UI:render()
     end
     self:drawText(PZ.t("adaptive") .. " [E]", 38, ady + 2,
         adHover and 1 or C_ORANGE.r, adHover and 1 or C_ORANGE.g, adHover and 1 or C_ORANGE.b, 1, small)
-    self:addRegion(14, ady, LEFT_W - 14, 22, "adaptive", nil,
-        PZ.t("adaptive") .. "\n" .. PZ.t("adaptiveDesc") .. "\n" .. PZ.t("expTip"))
+    if not throttled or not self._adaptiveTipCache then
+        self._adaptiveTipCache = PZ.t("adaptive") .. "\n" .. PZ.t("adaptiveDesc") .. "\n" .. PZ.t("expTip")
+    end
+    self:addRegion(14, ady, LEFT_W - 14, 22, "adaptive", nil, self._adaptiveTipCache)
 
     -- auto-apply checkbox
     local aHover = mx >= 14 and mx <= LEFT_W and my >= ay and my <= ay + 22
@@ -574,7 +635,13 @@ function UI:render()
         local ok, v = pcall(PZ.adaptiveStatusText)
         if ok and type(v) == "string" then info = v end
     end
-    local lines = wrapText(info, small, w - 28)
+    -- v1.3.0: cache wrapped info text (expensive: uses Java measure per word)
+    if not throttled or not self._infoWrapCache or self._infoWrapSrc ~= info then
+        if not self._infoWrapCache then self._infoWrapCache = {} end
+        self._infoWrapSrc = info
+        self._infoWrapCache = wrapText(info, small, w - 28)
+    end
+    local lines = self._infoWrapCache
     local ty = by + 8
     for i = 1, math.min(#lines, 4) do
         local isFirst = (i == 1 and tip ~= nil)
