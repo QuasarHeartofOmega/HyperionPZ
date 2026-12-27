@@ -2,12 +2,18 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.2.2"
+PZ.version = "1.2.3"
 PZ.configFile = "HyperionPZ.ini"
 
-local okCore, JavaCore = pcall(require, "zombie/core/Core")
-if not okCore or not JavaCore then
-    okCore, JavaCore = pcall(require, "zombie.core.Core")
+-- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
+-- "Object tried to call nil in pcall" as a java.lang.RuntimeException BEFORE it
+-- can protect anything, and KahluaThread dumps a full stack trace to console.txt.
+local okCore, JavaCore = false, nil
+if type(require) == "function" then
+    okCore, JavaCore = pcall(require, "zombie/core/Core")
+    if not okCore or not JavaCore then
+        okCore, JavaCore = pcall(require, "zombie.core.Core")
+    end
 end
 if not okCore then JavaCore = nil end
 
@@ -200,8 +206,19 @@ PZ.adaptiveReset = PZ.adaptiveReset or function() end
 PZ.onUserChanged = PZ.onUserChanged or function(id, value) end
 PZ.adaptiveRestoreInterrupted = PZ.adaptiveRestoreInterrupted or function() return 0 end
 
+local function coreObj()
+    if type(getCore) ~= "function" then return nil end
+    local ok, core = pcall(getCore)
+    if ok and core ~= nil then return core end
+    return nil
+end
+
 function PZ.detectLang()
-    local ok, name = pcall(function() return getCore():getOptionLanguageName() end)
+    local core = coreObj()
+    if core == nil then return "en" end
+    local m = core.getOptionLanguageName
+    if m == nil then return "en" end
+    local ok, name = pcall(m, core)
     if ok and type(name) == "string" and string.find(string.lower(name), "russian") then
         return "ru"
     end
@@ -214,23 +231,29 @@ end
 
 -- Localization: game language via getTextOrNull (Translate/RU, Translate/EN),
 -- ASCII English fallback from Strings.lua when translation files are missing.
+-- Every engine function is existence-checked BEFORE pcall(): pcall(nil, ...) is
+-- exactly the "Object tried to call nil in pcall" crash from console.txt.
 function PZ.t(key)
-    local ok, txt = pcall(getTextOrNull, "IGUI_HyperionPZ_" .. key)
-    if ok and type(txt) == "string" and txt ~= "" then return txt end
-    local fb = PZ.L and PZ.L.en and PZ.L.en[key]
-    if fb then return fb end
+    if type(getTextOrNull) == "function" then
+        local ok, txt = pcall(getTextOrNull, "IGUI_HyperionPZ_" .. key)
+        if ok and type(txt) == "string" and txt ~= "" then return txt end
+    end
+    if type(getText) == "function" then
+        local ok, txt = pcall(getText, "IGUI_HyperionPZ_" .. key)
+        if ok and type(txt) == "string" and txt ~= "" then return txt end
+    end
+    if PZ.L and PZ.L.en and PZ.L.en[key] then return PZ.L.en[key] end
     return key
 end
 
 local function accessorObj(def)
     if def.src == "perf" then
+        if type(getPerformance) ~= "function" then return nil end
         local ok, perf = pcall(getPerformance)
-        if ok and perf then return perf end
+        if ok and perf ~= nil then return perf end
         return nil
     end
-    local ok, core = pcall(getCore)
-    if ok and core then return core end
-    return nil
+    return coreObj()
 end
 
 -- Availability probe: INDEX the getter and check it for nil BEFORE calling it.
@@ -254,8 +277,8 @@ end
 
 -- ---- far zoom limiter (string-array option "50;75;125;150;...") ----
 local function readZoomStrings()
-    local ok0, core = pcall(getCore)
-    if not ok0 or not core then return "", "" end
+    local core = coreObj()
+    if core == nil then return "", "" end
     local m1 = core.getOptionZoomLevels1x
     local m2 = core.getOptionZoomLevels2x
     local s1, s2 = "", ""
@@ -301,9 +324,9 @@ end
 
 function PZ.setZoomLimit(value)
     PZ.ensureLoaded()
-    local ok0, core = pcall(getCore)
-    if not ok0 or not core then return false end
-    
+    local core = coreObj()
+    if core == nil then return false end
+
     local mGet = core.getOptionZoomLevels1x
     if mGet == nil then return false end
     
@@ -364,23 +387,24 @@ function PZ.setValue(def, value)
 end
 
 function PZ.saveOptions()
-    local core = getCore()
-    if core.saveOptions then
-        pcall(core.saveOptions, core)
-    elseif core.SaveOptions then
-        pcall(core.SaveOptions, core)
-    end
+    local core = coreObj()
+    if core == nil then return end
+    local m = core.saveOptions
+    if m == nil then m = core.SaveOptions end
+    if m ~= nil then pcall(m, core) end
 end
 
--- ---- config file I/O (Build 42) ----
--- getFileReader()/getFileWriter() are the legacy LuaManager globals; Build 42
--- routes per-mod files through ModStorage (cache/mod_storage/<ModID>/) and logs
--- a deprecation warning for every legacy call. ModStorage members are indexed
--- before they are called: on B42's Kahlua2, calling a member that does not exist
--- raises "Object tried to call nil" and is logged with a stack trace even inside
--- pcall. Indexing a missing member only returns nil.
+-- ---- config file I/O (Build 42 ModStorage ONLY) ----
+-- Build 42 reports getFileReader()/getFileWriter() as deprecated:
+--   "mod HyperionPZ calls getFileReader at Core.lua:NNN;
+--    use getModStorage():reader(name) instead"
+-- so the legacy globals are gone from this file completely. Per-mod files now
+-- live in Zomboid/mod_storage/HyperionPZ/ and are reached only through
+-- getModStorage(). Every member is indexed before it is called, because on
+-- Kahlua2 invoking a missing member (or passing nil to pcall) raises
+-- "Object tried to call nil" and spams console.txt with a stack trace.
 local function modStorage()
-    if getModStorage == nil then return nil end
+    if type(getModStorage) ~= "function" then return nil end
     local ok, st = pcall(getModStorage)
     if ok and st ~= nil then return st end
     return nil
@@ -398,35 +422,21 @@ end
 -- Returns a reader (readLine/close) or nil when there is nothing to read.
 function PZ.configReader()
     local st = modStorage()
-    if st ~= nil then
-        if st.reader ~= nil then
-            -- Do NOT fall back to the deprecated globals when ModStorage is
-            -- present but the config does not exist yet: on Build 42 that
-            -- would still emit the deprecation warning we are removing here.
-            if storageCall(st, "exists", PZ.configFile) == false then return nil end
-            return storageCall(st, "reader", PZ.configFile)
-        end
-    elseif getFileReader ~= nil then
-        -- Build 41 / test-harness fallback (never used on Build 42).
-        local ok, r = pcall(getFileReader, PZ.configFile, true)
-        if ok then return r end
-    end
-    return nil
+    if st == nil then return nil end
+    if st.reader == nil then return nil end
+    -- exists() may be missing on some builds; storageCall then returns nil and
+    -- reader() below decides on its own whether the file is there.
+    if storageCall(st, "exists", PZ.configFile) == false then return nil end
+    return storageCall(st, "reader", PZ.configFile)
 end
 
 -- Returns a writer (write/close) or nil. append=false truncates the file.
 function PZ.configWriter(append)
     local st = modStorage()
-    if st ~= nil then
-        local method = append and "appender" or "writer"
-        if st[method] ~= nil then
-            return storageCall(st, method, PZ.configFile)
-        end
-    elseif getFileWriter ~= nil then
-        local ok, w = pcall(getFileWriter, PZ.configFile, true, append == true)
-        if ok then return w end
-    end
-    return nil
+    if st == nil then return nil end
+    local method = append and "appender" or "writer"
+    if st[method] == nil then return nil end
+    return storageCall(st, method, PZ.configFile)
 end
 
 function PZ.ensureLoaded()

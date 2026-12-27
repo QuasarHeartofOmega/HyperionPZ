@@ -82,7 +82,7 @@ Lua-мод, который выжимает максимум FPS из слабы
 | Серверные правила | мод клиентский |
 
 ## Troubleshooting
-- **Нет строк настроек / все серые:** обновите мод до **1.2.1** (пробник доступности `PZ.available()` больше не вызывает несуществующий метод B42 — это спамило в `console.txt` `Object tried to call nil` и обрывало отрисовку окна; в 1.2.0 фикс был неполным). Если не помогло — пришлите `Zomboid/console.txt` (поиск `HyperionPZ`, `stack traceback` после F8).
+- **Нет строк настроек / все серые / не нажимаются пресеты:** обновите мод до **1.2.3**. В 1.2.3 убраны все вызовы `pcall` с nil-функцией (`Object tried to call nil in pcall` в `console.txt`), `tm:MeasureStringX`/`tm:getFontHeight` вызываются только после проверки и с фолбэком, а файловый ввод-вывод идёт исключительно через `getModStorage()` (без deprecated `getFileReader`/`getFileWriter`). Именно падение render до отрисовки регионов и «убивало» кнопки пресетов. Если не помогло — пришлите `Zomboid/console.txt` (поиск `HyperionPZ`; при клике мод пишет `[HyperionPZ] Click at X,Y regions=N`).
 - **F8 не открывает / конфликт:** переназначьте клавишу «HyperionPZ» в Options → Key Bindings.
 - **Полный сброс:** удалите `Zomboid/mod_storage/HyperionPZ/HyperionPZ.ini` (или старый `Zomboid/Lua/HyperionPZ.ini`) и нажмите «Вернуть исходные настройки».
 - **Build 41 не поддерживается** — мод только для 42.x.
@@ -96,6 +96,7 @@ Lua-мод, который выжимает максимум FPS из слабы
     lua5.1 tests/smoke_test.lua
     lua5.1 tests/adaptive_test.lua
     lua5.1 tests/presets_test.lua
+    lua5.1 tests/kahlua_guard_test.lua
     luacheck 42/media/lua tests
 
 Релизный ZIP публикуется вместе с GitHub Release для тега `v*` и собран из структуры

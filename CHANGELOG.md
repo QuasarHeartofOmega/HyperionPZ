@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.2.3
+
+### Fixed
+- **"Object tried to call nil in pcall" at `UI.lua` (render loop).** On Kahlua2
+  `pcall(nil, ...)` raises `java.lang.RuntimeException` inside `BaseLib.pcall`
+  *before* it can protect anything, and `KahluaThread` dumps a full stack trace
+  to `console.txt` on every frame. `PZ.t()` handed `getTextOrNull`/`getText`
+  straight to `pcall`, `TextManager` methods were invoked as `tm:method()`, and
+  FPS/status helpers were called without existence checks. Now every engine
+  function is indexed and type-checked first; `measureX`, `wrapText`,
+  `getFontHeight`, `getMeasuredFPS`, `getMeasuredFrameTime`, `availableCount`
+  and `adaptiveStatusText` all have safe fallbacks (`MeasureStringX` missing →
+  glyph-width estimate, `getFontHeight` missing → 12 px).
+- **Preset buttons dead.** The render closure aborted at that nil call before it
+  could rebuild `self.regions`, so `regionAt()` always saw an empty table and
+  every click (presets, checkboxes, Apply) returned `false`. Keyboard/UI now
+  keeps building regions even with a TextManager that exposes no methods; a
+  regression test covers exactly this. Clicks are logged as
+  `[HyperionPZ] Click at X,Y regions=N` for diagnostics.
+- **Deprecated file I/O gone for good.** `Core.lua` still had
+  `getFileReader`/`getFileWriter` in Build 41 fallback branches, which Build 42
+  reported as `use getModStorage():reader(name) instead` at `Core.lua:381/414`.
+  Both globals are now removed from the mod entirely; persistence goes only
+  through `getModStorage()` (`reader` / `writer` / `appender`).
+- **Smaller nil-call hardening:** `getCore()`/`getPerformance()` are
+  existence-checked in `accessorObj`, `saveOptions`, `detectLang`,
+  `readZoomStrings`, `setZoomLimit`; `PZ.cfg.orig`, adaptive `saved` table and
+  `pendingRestart` are type-checked in `List:render`; `PZ.openUI()` prints a
+  clear message instead of crashing when `Core.lua` did not load.
+
+### Tests
+- New `tests/kahlua_guard_test.lua`: renders the window with a TextManager that
+  has no `MeasureStringX`/`getFontHeight`, with `getTextManager()` returning
+  `nil`, and with the global missing — asserts zero pcall failures, that click
+  regions are still built and that a preset click opens/applies the preview.
+  Also asserts persistence works with no `getFileReader`/`getFileWriter` globals
+  and that `PZ.t()` survives a missing `getTextOrNull`.
+
 ## 1.2.2
 
 ### Fixed

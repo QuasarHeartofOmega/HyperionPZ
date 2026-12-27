@@ -1,0 +1,89 @@
+-- HyperionPZ: Kahlua2 nil-call guards.
+-- Regression for console.txt:
+--   "Object tried to call nil in pcall"  at UI.lua render (every frame)
+-- and for the preset buttons that stopped responding because render aborted
+-- before it could rebuild self.regions.
+local H = dofile("tests/harness.lua")
+local check, PZ = H.check, H.PZ
+
+-- ---------------------------------------------------------------- file I/O
+-- The legacy getFileReader/getFileWriter globals are not stubbed: 1.2.3 must
+-- persist through getModStorage() alone (Build 42 deprecation warning).
+check(rawget(_G, "getFileReader") == nil and rawget(_G, "getFileWriter") == nil,
+    "legacy getFileReader/getFileWriter are not provided by the harness")
+check(type(getModStorage) == "function", "Build 42 getModStorage() is available")
+PZ.ensureLoaded()
+PZ.setCustom("waterQuality", 2)
+PZ.saveConfig()
+PZ.cfg = nil
+PZ.ensureLoaded()
+check(PZ.cfg.custom.waterQuality == 2, "config roundtrip via getModStorage only")
+
+-- ------------------------------------------------------------ localization
+-- pcall(nil, ...) is the exact "Object tried to call nil in pcall" crash, so
+-- PZ.t must existence-check getTextOrNull/getText before touching pcall.
+local savedGetTextOrNull = getTextOrNull
+getTextOrNull = nil
+local caught = H.caught
+local ok, txt = pcall(PZ.t, "preset_ultraperf")
+check(ok, "PZ.t does not throw when getTextOrNull is missing")
+check(txt == "Ultra Performance", "PZ.t falls back to Strings.lua English")
+getTextOrNull = savedGetTextOrNull
+getTextOrNull = nil
+getText = function() return "" end
+ok, txt = pcall(PZ.t, "preset_ultraperf")
+check(ok and txt == "Ultra Performance", "empty getText() result still falls back")
+getText = nil
+getTextOrNull = savedGetTextOrNull
+check(H.caught == caught, "PZ.t never invokes a nil engine function")
+
+-- ------------------------------------------------------- UI render / presets
+PZ.openUI()
+local ui = PZ.ui
+check(ui ~= nil, "UI opened")
+
+-- A TextManager object that exposes NEITHER MeasureStringX NOR getFontHeight:
+-- on Build 42 the old tm:MeasureStringX()/tm:getFontHeight() calls died here and
+-- the rest of render (presets, checkboxes, list rows) never ran.
+local savedGetTextManager = getTextManager
+getTextManager = function() return {} end
+H.mouseX, H.mouseY = ui:getAbsoluteX() + 100, ui:getAbsoluteY() + 90
+caught = H.caught
+ui:render()
+check(H.caught == caught, "render makes no failing call with a bare TextManager")
+check(#ui.regions > 5, "click regions built with a bare TextManager")
+check(#ui.list.regions > 10, "settings rows built with a bare TextManager")
+
+check(ui:clickRegion(100, 90, 1) == true, "preset click is handled")
+check(ui.preview ~= nil and ui.preview.name == "ultraperf",
+    "preset button opens the diff preview")
+ui:render()
+local applyR
+for _, r in ipairs(ui.regions) do
+    if r.kind == "previewApply" then applyR = r end
+end
+check(applyR ~= nil, "preview Apply button region built")
+if applyR then
+    ui:clickRegion(applyR.x + 5, applyR.y + 5, 1)
+    check(PZ.cfg.preset == "ultraperf", "preset applies from the preview")
+end
+
+-- getTextManager() itself returning nil must be just as harmless.
+ui:closePreview()
+getTextManager = function() return nil end
+caught = H.caught
+ui:render()
+check(H.caught == caught, "render safe when getTextManager() returns nil")
+check(#ui.regions > 5, "click regions built with a nil TextManager")
+
+-- ... and a build that does not define the global at all.
+getTextManager = nil
+caught = H.caught
+ui:render()
+check(H.caught == caught, "render safe when getTextManager is missing")
+
+getTextManager = savedGetTextManager
+ui:render()
+check(#ui.regions > 5, "render recovers once the real TextManager is back")
+
+H.finish()

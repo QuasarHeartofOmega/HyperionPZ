@@ -73,9 +73,10 @@ end
 
 H.files = {}
 
--- Build 42 per-mod storage: cache/mod_storage/<ModID>/ (replaces the legacy
--- getFileReader/getFileWriter globals in 1.2.2). reader() returns nil when the
--- file does not exist, exactly like ModStorage does in the game.
+-- Build 42 per-mod storage: Zomboid/mod_storage/<ModID>/ (the ONLY persistence
+-- API since 1.2.3 -- the legacy getFileReader/getFileWriter globals are not
+-- stubbed on purpose, so any leftover call fails the tests). reader() returns
+-- nil when the file does not exist, exactly like ModStorage does in the game.
 function getModStorage()
     return {
         reader = function(self, name)
@@ -103,24 +104,6 @@ function getModStorage()
                 close = function(s) H.files[name] = table.concat(buf) end,
             }
         end,
-    }
-end
-
-function getFileReader(name, create)
-    local content = H.files[name] or ""
-    local lines = {}
-    for l in string.gmatch(content, "[^\n]+") do table.insert(lines, l) end
-    local i = 0
-    return {
-        readLine = function(self) i = i + 1; return lines[i] end,
-        close = function(self) end,
-    }
-end
-function getFileWriter(name, create, append)
-    local buf = {}
-    return {
-        write = function(self, s) table.insert(buf, s) end,
-        close = function(self) H.files[name] = table.concat(buf) end,
     }
 end
 

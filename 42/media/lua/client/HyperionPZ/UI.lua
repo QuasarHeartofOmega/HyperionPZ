@@ -26,10 +26,11 @@ local PRESET_COLORS = {
     ultraquality = { r = 0.85, g = 0.35, b = 0.55 },
 }
 
--- Kahlua-safe call: on Build 42 calling a member/global that does not exist
--- raises "Object tried to call nil", which KahluaThread logs with a full stack
--- trace EVEN when the call is wrapped in pcall. Because UI:render/List:render run
--- every frame, one missing engine API would flood console.txt. Check first.
+-- Kahlua-safe call: never pass a nil function to pcall(). On Build 42's Kahlua2
+-- BaseLib.pcall(nil, ...) raises "Object tried to call nil in pcall" before it
+-- can protect anything, and KahluaThread dumps a full stack trace. Because
+-- UI:render/List:render run every frame, one nil here floods console.txt and
+-- aborts the rest of the render -- which is what killed the preset buttons.
 local function callOr(fn, ...)
     if fn == nil then return nil end
     local ok, v = pcall(fn, ...)
@@ -37,19 +38,45 @@ local function callOr(fn, ...)
     return nil
 end
 
--- TextManager:MeasureStringX is a Java member; fall back to a rough estimate
--- instead of throwing when the build does not expose it.
+-- TextManager:MeasureStringX is a Java member; index it first (a missing member
+-- must never reach pcall -- on Kahlua2 pcall(nil, ...) throws
+-- "Object tried to call nil in pcall" before it can protect anything) and fall
+-- back to a rough estimate when the build does not expose it.
 local function measureX(tm, font, text)
-    if tm ~= nil and tm.MeasureStringX ~= nil then
-        local ok, v = pcall(tm.MeasureStringX, tm, font, text)
-        if ok and type(v) == "number" then return v end
+    if type(text) ~= "string" then text = tostring(text or "") end
+    if tm ~= nil then
+        local m = tm.MeasureStringX
+        if m ~= nil then
+            local ok, v = pcall(m, tm, font, text)
+            if ok and type(v) == "number" then return v end
+        end
     end
     return #text * 6
 end
 
+local function textManager()
+    if type(getTextManager) ~= "function" then return nil end
+    local ok, tm = pcall(getTextManager)
+    if ok and tm ~= nil then return tm end
+    return nil
+end
+
+-- Font height probe shared by UI:render and UI:renderPreview.
+local function fontHeight(tm, font, fallback)
+    if tm ~= nil then
+        local m = tm.getFontHeight
+        if m ~= nil then
+            local ok, val = pcall(m, tm, font)
+            if ok and type(val) == "number" then return val end
+        end
+    end
+    return fallback
+end
+
 local function wrapText(text, font, maxWidth)
+    if type(text) ~= "string" then text = tostring(text or "") end
     local lines = {}
-    local tm = getTextManager()
+    local tm = textManager()
     for para in string.gmatch(text, "[^\n]+") do
         local line = ""
         for word in string.gmatch(para, "%S+") do
@@ -141,7 +168,7 @@ function List:render()
     local mx = getMouseX() - self:getAbsoluteX()
     local my = getMouseY() - self:getAbsoluteY()
     local small = UIFont.Small
-    local tm = getTextManager()
+    local tm = textManager()
     local state = PZ.adaptiveState
 
     -- stencil: rows never draw outside the list viewport
@@ -157,9 +184,10 @@ function List:render()
                 local def = row.def
                 local avail = callOr(PZ.available, def) == true
                 local v = self.ui and self.ui.vals[def.id] or nil
-                local orig = PZ.cfg and PZ.cfg.orig[def.id] or nil
+                local orig = (PZ.cfg and PZ.cfg.orig) and PZ.cfg.orig[def.id] or nil
                 local changed = avail and orig ~= nil and v ~= nil and v ~= orig
-                local lowered = state and state.engaged and state.saved[def.id] ~= nil
+                local lowered = state ~= nil and state.engaged
+                    and state.saved ~= nil and state.saved[def.id] ~= nil
                 local hover = avail and mx >= 0 and mx <= w and my >= ry and my <= ry + ROW_H
                     and my >= 0 and my <= h
                 if hover then
@@ -238,6 +266,8 @@ function List:onMouseWheel(del)
 end
 
 function List:clickRegion(x, y, dir)
+    print("[HyperionPZ] Click at " .. tostring(x) .. "," .. tostring(y)
+        .. " regions=" .. tostring(#self.regions))
     local r = self:regionAt(x, y)
     if not r then return false end
     local ui = self.ui
@@ -360,17 +390,28 @@ function UI:render()
     local my = getMouseY() - self:getAbsoluteY()
     local small = UIFont.Small
     local medium = UIFont.Medium
-    local tm = getTextManager()
-    local fh = tm and tm.getFontHeight ~= nil and tm:getFontHeight(small) or 12
+    local tm = textManager()
+    -- Font height without obj:method(): on Kahlua2 a nil member makes the whole
+    -- render (and with it every click region) abort, which is why the preset
+    -- buttons stopped responding.
+    local fh = 12
+    if tm ~= nil then
+        local m = tm.getFontHeight
+        if m ~= nil then
+            local ok, val = pcall(m, tm, small)
+            if ok and type(val) == "number" then fh = val end
+        end
+    end
 
     -- title bar
     self:drawRect(0, 0, w, 46, 1, 0.10, 0.12, 0.16)
     self:drawText(PZ.t("title"), 14, 6, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, medium)
     self:drawText(PZ.t("subtitle") .. "  |  v" .. PZ.version, 14, 27, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
 
-    -- live FPS / frametime in the header
-    local fps = PZ.getMeasuredFPS and PZ.getMeasuredFPS() or nil
-    local ft = PZ.getMeasuredFrameTime and PZ.getMeasuredFrameTime() or nil
+    -- live FPS / frametime in the header (type-check before calling: FpsMeter.lua
+    -- may not be loaded and a nil function would abort the render)
+    local fps = (type(PZ.getMeasuredFPS) == "function") and PZ.getMeasuredFPS() or nil
+    local ft = (type(PZ.getMeasuredFrameTime) == "function") and PZ.getMeasuredFrameTime() or nil
     local fpsTxt = PZ.t("fpsLabel") .. ": " .. (fps and string.format("%.0f", fps) or "--")
         .. "  |  " .. (ft and string.format("%.1f ms", ft) or "-- ms")
     local fw = measureX(tm, small, fpsTxt)
@@ -460,7 +501,7 @@ function UI:render()
     -- right column header + availability counter
     local listW = w - LIST_X - 14
     self:drawText(PZ.t("settings"), LIST_X, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
-    local cnt = callOr(PZ.availableCount) or 0
+    local cnt = (type(PZ.availableCount) == "function") and PZ.availableCount() or 0
     local cntTxt = PZ.t("availableCount") .. ": " .. cnt .. "/" .. #PZ.settings
     self:drawText(cntTxt, LIST_X + 170, 62,
         cnt > 0 and C_GREEN.r or C_ORANGE.r, cnt > 0 and C_GREEN.g or C_ORANGE.g,
@@ -470,7 +511,7 @@ function UI:render()
 
     -- restart banner
     local nRestart = 0
-    for _, _ in pairs(PZ.pendingRestart) do nRestart = nRestart + 1 end
+    for _, _ in pairs(PZ.pendingRestart or {}) do nRestart = nRestart + 1 end
     if nRestart > 0 then
         self:drawRect(LIST_X + 330, 74, listW - 330, 18, 0.9, 0.45, 0.30, 0.10)
         self:drawText(PZ.t("restartBanner") .. " " .. nRestart, LIST_X + 338, 76, 1, 0.85, 0.5, 1, small)
@@ -496,7 +537,7 @@ function UI:render()
     local by = h - BOTTOM_H
     self:drawRect(0, by, w, BOTTOM_H, 1, 0.08, 0.09, 0.12)
     self:drawRect(0, by, w, 1, 1, 0.22, 0.28, 0.36)
-    local info = tip or callOr(PZ.adaptiveStatusText) or ""
+    local info = tip or ((type(PZ.adaptiveStatusText) == "function") and PZ.adaptiveStatusText() or "") or ""
     local lines = wrapText(info, small, w - 28)
     local ty = by + 8
     for i = 1, math.min(#lines, 4) do
@@ -523,8 +564,8 @@ end
 
 function UI:renderPreview(x, y, w, h, font)
     if not PZ.settingsById then return end
-    local tm = getTextManager()
-    local fh = tm and tm.getFontHeight ~= nil and tm:getFontHeight(font) or 12
+    local tm = textManager()
+    local fh = fontHeight(tm, font, 12)
     self:drawRect(x, y, w, h, 1, 0.10, 0.11, 0.15)
     self:drawRectBorder(x, y, w, h, 1, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
     self:drawText(PZ.t("previewTitle") .. ": " .. PZ.t("preset_" .. self.preview.name),
@@ -563,6 +604,8 @@ function UI:onMouseWheel(del)
 end
 
 function UI:clickRegion(x, y, dir)
+    print("[HyperionPZ] Click at " .. tostring(x) .. "," .. tostring(y)
+        .. " regions=" .. tostring(#self.regions))
     local r = self:regionAt(x, y)
     if not r then return false end
     if r.kind == "close" then
@@ -608,6 +651,12 @@ function UI:onRightMouseDown(x, y)
 end
 
 function PZ.openUI()
+    -- Core.lua may have failed to load: index the entry points first instead of
+    -- dying with "Object tried to call nil" when the user presses the button.
+    if type(PZ.ensureLoaded) ~= "function" or type(PZ.snapshotOriginals) ~= "function" then
+        print("[HyperionPZ] Core.lua is not loaded - settings window unavailable")
+        return
+    end
     -- UI is built only after the config is loaded and settingsById is filled
     PZ.ensureLoaded()
     PZ.snapshotOriginals()
