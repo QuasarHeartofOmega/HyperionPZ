@@ -225,10 +225,12 @@ end
 local function accessorObj(def)
     if def.src == "perf" then
         local ok, perf = pcall(getPerformance)
-        if ok then return perf end
+        if ok and perf then return perf end
         return nil
     end
-    return getCore()
+    local ok, core = pcall(getCore)
+    if ok and core then return core end
+    return nil
 end
 
 -- Availability probe: pcall-CALL the getter, never index getCore()[def.get].
@@ -241,10 +243,20 @@ end
 
 -- ---- far zoom limiter (string-array option "50;75;125;150;...") ----
 local function readZoomStrings()
-    local core = getCore()
-    local ok1, s1 = pcall(function() return core:getOptionZoomLevels1x() end)
-    local ok2, s2 = pcall(function() return core:getOptionZoomLevels2x() end)
-    return (ok1 and type(s1) == "string") and s1 or "", (ok2 and type(s2) == "string") and s2 or ""
+    local ok0, core = pcall(getCore)
+    if not ok0 or not core then return "", "" end
+    local m1 = core.getOptionZoomLevels1x
+    local m2 = core.getOptionZoomLevels2x
+    local s1, s2 = "", ""
+    if m1 ~= nil then
+        local ok, val = pcall(m1, core)
+        if ok and type(val) == "string" then s1 = val end
+    end
+    if m2 ~= nil then
+        local ok, val = pcall(m2, core)
+        if ok and type(val) == "string" then s2 = val end
+    end
+    return s1, s2
 end
 
 local function maxZoomLevel(s)
@@ -278,7 +290,12 @@ end
 
 function PZ.setZoomLimit(value)
     PZ.ensureLoaded()
-    local core = getCore()
+    local ok0, core = pcall(getCore)
+    if not ok0 or not core then return false end
+    
+    local mGet = core.getOptionZoomLevels1x
+    if mGet == nil then return false end
+    
     if not PZ.cfg.zoomOrig1x then
         local s1, s2 = readZoomStrings()
         PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = s1, s2
@@ -287,9 +304,22 @@ function PZ.setZoomLimit(value)
     if value ~= 0 then
         s1, s2 = filterZoom(s1, value), filterZoom(s2, value)
     end
-    local ok1 = pcall(function() core:setOptionZoomLevels1x(s1) end)
-    local ok2 = pcall(function() core:setOptionZoomLevels2x(s2) end)
-    pcall(function() core:zoomLevelsChanged() end)
+    
+    local mSet1 = core.setOptionZoomLevels1x
+    local mSet2 = core.setOptionZoomLevels2x
+    local mChanged = core.zoomLevelsChanged
+    
+    local ok1 = true
+    if mSet1 ~= nil then
+        ok1 = pcall(mSet1, core, s1)
+    end
+    local ok2 = true
+    if mSet2 ~= nil then
+        ok2 = pcall(mSet2, core, s2)
+    end
+    if mChanged ~= nil then
+        pcall(mChanged, core)
+    end
     return ok1 and ok2
 end
 
@@ -297,7 +327,9 @@ function PZ.getValue(def)
     if def.kind == "zoom" then return PZ.getZoomLimit() end
     local obj = accessorObj(def)
     if not obj then return nil end
-    local ok, v = pcall(function() return obj[def.get](obj) end)
+    local m = obj[def.get]
+    if m == nil then return nil end
+    local ok, v = pcall(m, obj)
     if not ok then return nil end
     if def.kind == "bool" then
         if v == true or v == 1 then return 1 end
@@ -311,9 +343,12 @@ function PZ.setValue(def, value)
     if def.kind == "zoom" then return PZ.setZoomLimit(value) end
     local obj = accessorObj(def)
     if not obj then return false end
+    if not def.set then return false end
+    local m = obj[def.set]
+    if m == nil then return false end
     local arg = value
     if def.kind == "bool" then arg = (value == 1) end
-    local ok = pcall(function() return obj[def.set](obj, arg) end)
+    local ok = pcall(m, obj, arg)
     return ok
 end
 

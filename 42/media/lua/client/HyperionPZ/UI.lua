@@ -114,6 +114,7 @@ end
 
 function List:render()
     ISPanel.render(self)
+    local ok, err = pcall(function()
     self.regions = {}
     local w, h = self:getWidth(), self:getHeight()
     local mx = getMouseX() - self:getAbsoluteX()
@@ -201,6 +202,10 @@ function List:render()
         local barY = (h - barH) * (self.scroll / self:maxScroll())
         self:drawRect(w - 6, 0, 6, h, 1, 0.12, 0.13, 0.16)
         self:drawRect(w - 6, barY, 6, barH, 1, 0.35, 0.42, 0.52)
+    end
+    end)
+    if not ok then
+        print("[HyperionPZ] List render error: " .. tostring(err))
     end
 end
 
@@ -317,6 +322,7 @@ end
 
 function UI:render()
     ISPanel.render(self)
+    local ok, err = pcall(function()
     self.regions = {}
     self.hoverTip = nil
 
@@ -479,6 +485,10 @@ function UI:render()
         local sw = tm:MeasureStringX(small, self.status)
         self:drawRect(w - sw - 28, by - 26, sw + 18, 22, 0.9, 0.10, 0.30, 0.15)
         self:drawText(self.status, w - sw - 19, by - 23, 0.6, 1, 0.7, 1, small)
+    end
+    end)
+    if not ok then
+        print("[HyperionPZ] UI render error: " .. tostring(err))
     end
 end
 

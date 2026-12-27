@@ -14,15 +14,17 @@ if keyBinding and Keyboard then
     end
 end
 
-Events.OnKeyPressed.Add(function(key)
-    local ok, bound = pcall(function() return getCore():getKey(PZ.keyName) end)
-    if ok and bound and bound ~= 0 and key == bound then
-        local ok2, err = pcall(function() PZ.toggleUI() end)
-        if not ok2 then
-            print("[HyperionPZ] UI error: " .. tostring(err))
+if Events and Events.OnKeyPressed then
+    Events.OnKeyPressed.Add(function(key)
+        local ok, bound = pcall(function() return getCore():getKey(PZ.keyName) end)
+        if ok and bound and bound ~= 0 and key == bound then
+            local ok2, err = pcall(function() PZ.toggleUI() end)
+            if not ok2 then
+                print("[HyperionPZ] UI error: " .. tostring(err))
+            end
         end
-    end
-end)
+    end)
+end
 
 if MainScreen and MainScreen.create then
     local oldCreate = MainScreen.create
