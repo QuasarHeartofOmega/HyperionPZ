@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.1.0"
+PZ.version = "1.2.0"
 PZ.configFile = "HyperionPZ.ini"
 
 local okCore, JavaCore = pcall(require, "zombie/core/Core")
@@ -27,14 +27,19 @@ local PUD_RUTS = const("iPerfPuddles_GroundWithRuts", 1)
 local PUD_GROUND = const("iPerfPuddles_GroundOnly", 2)
 local PUD_NONE = const("iPerfPuddles_None", 3)
 
--- kind: "bool" (0/1) or "int" (one of values)
+-- kind: "bool" (0/1), "int" (one of values) or "zoom" (special string-array option)
+-- src: "core" = getCore(), "perf" = getPerformance()
 -- restart: change only takes effect after game restart
 PZ.groups = { "lighting", "world", "zombies", "textures", "system" }
 
 PZ.settings = {
     { id = "lightingFps", group = "lighting", kind = "int",
       get = "getOptionLightingFps", set = "setOptionLightingFps",
-      values = { 5, 10, 15, 20, 30, 60 }, labels = { "5", "10", "15", "20", "30", "60" } },
+      values = { 5, 10, 15, 20, 25, 30, 45, 60 },
+      labels = { "5", "10", "15", "20", "25", "30", "45", "60" } },
+    { id = "lightingQuality", group = "lighting", kind = "int", src = "perf", experimental = true,
+      get = "getLightingQuality", set = "setLightingQuality",
+      values = { 0, 1, 2, 3 }, labels = { "high", "medium", "low", "lowest" } },
     { id = "skybox", group = "lighting", kind = "int",
       get = "getPerfSkybox", set = "setPerfSkybox",
       values = { SKY_STATIC, SKY_MEDIUM, SKY_HIGH }, labels = { "staticSky", "medium", "high" } },
@@ -61,7 +66,7 @@ PZ.settings = {
     { id = "puddles", group = "world", kind = "int",
       get = "getPerfPuddles", set = "setPerfPuddles",
       values = { PUD_ALL, PUD_RUTS, PUD_GROUND, PUD_NONE },
-      labels = { "all", "groundRuts", "groundOnly", "off" } },
+      labels = { "all", "groundRuts", "groundOnly", "noPuddles" } },
     { id = "puddlesQuality", group = "world", kind = "int",
       get = "getOptionPuddlesQuality", set = "setOptionPuddlesQuality",
       values = { 0, 1, 2 }, labels = { "high", "medium", "low" } },
@@ -75,12 +80,12 @@ PZ.settings = {
     { id = "containerOutline", group = "world", kind = "bool",
       get = "getOptionDoContainerOutline", set = "setOptionDoContainerOutline" },
     { id = "items3d", group = "world", kind = "bool",
-      get = "getOption3dGroundItem", set = "setOption3dGroundItem" },
+      get = "isOption3DGroundItem", set = "setOption3DGroundItem" },
 
     { id = "tieredUpdates", group = "zombies", kind = "bool",
       get = "getOptionTieredZombieUpdates", set = "setOptionTieredZombieUpdates" },
     { id = "ragdolls", group = "zombies", kind = "int", experimental = true,
-      get = "getOptionMaxActiveRagdolls", set = "setOptionMaxActiveRagdolls",
+      get = "getMaxActiveRagdolls", set = "setMaxActiveRagdolls",
       values = { 0, 10, 20, 50, 100 }, labels = { "0", "10", "20", "50", "100" } },
     { id = "physicsHit", group = "zombies", kind = "bool", experimental = true,
       get = "getOptionUsePhysicsHitReaction", set = "setOptionUsePhysicsHitReaction" },
@@ -106,18 +111,22 @@ PZ.settings = {
       get = "getOptionHighResPlacedItems", set = "setOptionHighResPlacedItems" },
 
     { id = "uiFbo", group = "system", kind = "bool",
-      get = "getOptionUiFbo", set = "setOptionUiFbo" },
+      get = "getOptionUIFBO", set = "setOptionUIFBO" },
     { id = "uiFps", group = "system", kind = "int",
-      get = "getOptionUiRenderFps", set = "setOptionUiRenderFps",
+      get = "getOptionUIRenderFPS", set = "setOptionUIRenderFPS",
       values = { 10, 15, 20, 25, 30 }, labels = { "10", "15", "20", "25", "30" } },
-    { id = "fpsCap", group = "system", kind = "int",
-      get = "getOptionLockFps", set = "setOptionLockFps",
-      values = { 30, 45, 60, 75, 90, 120, 165, 240, 244 },
-      labels = { "30", "45", "60", "75", "90", "120", "165", "240", "244" } },
+    { id = "fpsCap", group = "system", kind = "int", src = "perf",
+      get = "getFramerate", set = "setFramerate",
+      values = { 24, 30, 45, 55, 60, 75, 90, 95, 120, 165, 240, 244 },
+      labels = { "24", "30", "45", "55", "60", "75", "90", "95", "120", "165", "240", "244" } },
     { id = "uncapped", group = "system", kind = "bool",
       get = "getOptionUncappedFps", set = "setOptionUncappedFps" },
     { id = "vsync", group = "system", kind = "bool",
-      get = "getOptionVsync", set = "setOptionVsync" },
+      get = "getOptionVSync", set = "setOptionVSync" },
+    { id = "zoomLimit", group = "system", kind = "zoom", experimental = true,
+      get = "getOptionZoomLevels1x", set = "setOptionZoomLevels1x",
+      values = { 0, 100, 125, 150, 175, 200 },
+      labels = { "off", "100%", "125%", "150%", "175%", "200%" } },
 }
 
 PZ.settingsById = {}
@@ -127,7 +136,7 @@ PZ.presetOrder = { "ultraperf", "perf", "balance", "quality", "ultraquality" }
 
 PZ.presets = {
     ultraperf = {
-        lightingFps = 5, skybox = SKY_STATIC, reflections = 0, fogQuality = 2,
+        lightingFps = 5, lightingQuality = 3, skybox = SKY_STATIC, reflections = 0, fogQuality = 2,
         corpseShadows = 0, bloodDecals = 2, noLightning = 1,
         waterQuality = 2, puddles = PUD_NONE, puddlesQuality = 2, precipitation = 1,
         windEffects = 0, doorEffects = 0, containerOutline = 1, items3d = 0,
@@ -135,10 +144,10 @@ PZ.presets = {
         compression = 1, texture2x = 0, maxTex = 256, maxVehTex = 256,
         mipmaps = 1, simpleClothing = 2, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 3,
-        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0,
+        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0,
     },
     perf = {
-        lightingFps = 10, skybox = SKY_STATIC, reflections = 0, fogQuality = 1,
+        lightingFps = 10, lightingQuality = 2, skybox = SKY_STATIC, reflections = 0, fogQuality = 1,
         corpseShadows = 0, bloodDecals = 4, noLightning = 1,
         waterQuality = 1, puddles = PUD_GROUND, puddlesQuality = 2, precipitation = 1,
         windEffects = 0, doorEffects = 1, containerOutline = 1, items3d = 0,
@@ -146,10 +155,10 @@ PZ.presets = {
         compression = 1, texture2x = 0, maxTex = 256, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 3,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0,
     },
     balance = {
-        lightingFps = 15, skybox = SKY_MEDIUM, reflections = 0, fogQuality = 1,
+        lightingFps = 15, lightingQuality = 1, skybox = SKY_MEDIUM, reflections = 0, fogQuality = 1,
         corpseShadows = 1, bloodDecals = 6, noLightning = 0,
         waterQuality = 1, puddles = PUD_RUTS, puddlesQuality = 1, precipitation = 0,
         windEffects = 1, doorEffects = 1, containerOutline = 1, items3d = 1,
@@ -157,10 +166,10 @@ PZ.presets = {
         compression = 1, texture2x = 0, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 0,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0,
     },
     quality = {
-        lightingFps = 20, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
+        lightingFps = 20, lightingQuality = 0, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
         corpseShadows = 1, bloodDecals = 8, noLightning = 0,
         waterQuality = 0, puddles = PUD_ALL, puddlesQuality = 0, precipitation = 0,
         windEffects = 1, doorEffects = 1, containerOutline = 1, items3d = 1,
@@ -168,10 +177,10 @@ PZ.presets = {
         compression = 1, texture2x = 1, maxTex = 1024, maxVehTex = 1024,
         mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 0,
-        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0,
+        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0,
     },
     ultraquality = {
-        lightingFps = 30, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
+        lightingFps = 30, lightingQuality = 0, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
         corpseShadows = 1, bloodDecals = 10, noLightning = 0,
         waterQuality = 0, puddles = PUD_ALL, puddlesQuality = 0, precipitation = 0,
         windEffects = 1, doorEffects = 1, containerOutline = 1, items3d = 1,
@@ -179,15 +188,17 @@ PZ.presets = {
         compression = 1, texture2x = 1, maxTex = 2048, maxVehTex = 2048,
         mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 0,
-        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0,
+        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0,
     },
 }
 
 PZ.cfg = nil
+PZ.pendingRestart = {}
 
--- Adaptive mode hooks (implemented in Adaptive.lua, safe no-ops otherwise)
-function PZ.adaptiveReset() end
-function PZ.onUserChanged(id, value) end
+-- Adaptive hooks (Adaptive.lua loads BEFORE Core.lua alphabetically): never overwrite.
+PZ.adaptiveReset = PZ.adaptiveReset or function() end
+PZ.onUserChanged = PZ.onUserChanged or function(id, value) end
+PZ.adaptiveRestoreInterrupted = PZ.adaptiveRestoreInterrupted or function() return 0 end
 
 function PZ.detectLang()
     local ok, name = pcall(function() return getCore():getOptionLanguageName() end)
@@ -198,27 +209,95 @@ function PZ.detectLang()
 end
 
 function PZ.getLang()
-    if PZ.cfg and PZ.cfg.lang then return PZ.cfg.lang end
     return PZ.detectLang()
 end
 
+-- Localization: game language via getTextOrNull (Translate/RU, Translate/EN),
+-- ASCII English fallback from Strings.lua when translation files are missing.
 function PZ.t(key)
-    local lang = PZ.getLang()
-    local tbl = PZ.L and PZ.L[lang]
-    if tbl and tbl[key] then return tbl[key] end
-    if PZ.L and PZ.L.en[key] then return PZ.L.en[key] end
+    local ok, txt = pcall(getTextOrNull, "IGUI_HyperionPZ_" .. key)
+    if ok and type(txt) == "string" and txt ~= "" then return txt end
+    local fb = PZ.L and PZ.L.en and PZ.L.en[key]
+    if fb then return fb end
     return key
 end
 
+local function accessorObj(def)
+    if def.src == "perf" then
+        local ok, perf = pcall(getPerformance)
+        if ok then return perf end
+        return nil
+    end
+    return getCore()
+end
+
+-- Availability probe: pcall-CALL the getter, never index getCore()[def.get].
 function PZ.available(def)
+    local obj = accessorObj(def)
+    if not obj or not def.get then return false end
+    local ok = pcall(function() return obj[def.get](obj) end)
+    return ok
+end
+
+-- ---- far zoom limiter (string-array option "50;75;125;150;...") ----
+local function readZoomStrings()
     local core = getCore()
-    return core[def.get] ~= nil and core[def.set] ~= nil
+    local ok1, s1 = pcall(function() return core:getOptionZoomLevels1x() end)
+    local ok2, s2 = pcall(function() return core:getOptionZoomLevels2x() end)
+    return (ok1 and type(s1) == "string") and s1 or "", (ok2 and type(s2) == "string") and s2 or ""
+end
+
+local function maxZoomLevel(s)
+    local m = 100
+    for num in string.gmatch(s, "%d+") do
+        local v = tonumber(num)
+        if v and v > m then m = v end
+    end
+    return m
+end
+
+local function filterZoom(s, limit)
+    local out = {}
+    for num in string.gmatch(s, "%d+") do
+        local v = tonumber(num)
+        if v and v <= limit then table.insert(out, tostring(v)) end
+    end
+    return table.concat(out, ";")
+end
+
+function PZ.getZoomLimit()
+    PZ.ensureLoaded()
+    local s1, s2 = readZoomStrings()
+    if PZ.cfg.zoomOrig1x and s1 == PZ.cfg.zoomOrig1x and s2 == PZ.cfg.zoomOrig2x then return 0 end
+    local m = math.max(maxZoomLevel(s1), maxZoomLevel(s2))
+    for _, v in ipairs(PZ.settingsById.zoomLimit.values) do
+        if v == m then return v end
+    end
+    return 0
+end
+
+function PZ.setZoomLimit(value)
+    PZ.ensureLoaded()
+    local core = getCore()
+    if not PZ.cfg.zoomOrig1x then
+        local s1, s2 = readZoomStrings()
+        PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = s1, s2
+    end
+    local s1, s2 = PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x or ""
+    if value ~= 0 then
+        s1, s2 = filterZoom(s1, value), filterZoom(s2, value)
+    end
+    local ok1 = pcall(function() core:setOptionZoomLevels1x(s1) end)
+    local ok2 = pcall(function() core:setOptionZoomLevels2x(s2) end)
+    pcall(function() core:zoomLevelsChanged() end)
+    return ok1 and ok2
 end
 
 function PZ.getValue(def)
-    if not PZ.available(def) then return nil end
-    local core = getCore()
-    local ok, v = pcall(core[def.get], core)
+    if def.kind == "zoom" then return PZ.getZoomLimit() end
+    local obj = accessorObj(def)
+    if not obj then return nil end
+    local ok, v = pcall(function() return obj[def.get](obj) end)
     if not ok then return nil end
     if def.kind == "bool" then
         if v == true or v == 1 then return 1 end
@@ -229,26 +308,30 @@ function PZ.getValue(def)
 end
 
 function PZ.setValue(def, value)
-    if not PZ.available(def) then return false end
-    local core = getCore()
+    if def.kind == "zoom" then return PZ.setZoomLimit(value) end
+    local obj = accessorObj(def)
+    if not obj then return false end
     local arg = value
     if def.kind == "bool" then arg = (value == 1) end
-    local ok = pcall(core[def.set], core, arg)
+    local ok = pcall(function() return obj[def.set](obj, arg) end)
     return ok
 end
 
 function PZ.saveOptions()
     local core = getCore()
-    if core.SaveOptions then
-        pcall(core.SaveOptions, core)
-    elseif core.saveOptions then
+    if core.saveOptions then
         pcall(core.saveOptions, core)
+    elseif core.SaveOptions then
+        pcall(core.SaveOptions, core)
     end
 end
 
 function PZ.ensureLoaded()
     if PZ.cfg then return end
-    PZ.cfg = { autoApply = true, adaptive = false, lang = nil, preset = nil, custom = {}, orig = {} }
+    PZ.cfg = {
+        autoApply = true, adaptive = false, preset = nil, custom = {}, orig = {},
+        adaptiveSaved = {}, adaptiveStage = 0, zoomOrig1x = nil, zoomOrig2x = nil,
+    }
     local reader = getFileReader(PZ.configFile, true)
     if not reader then return end
     local line = reader:readLine()
@@ -259,14 +342,20 @@ function PZ.ensureLoaded()
                 PZ.cfg.autoApply = (v == "1")
             elseif k == "adaptive" then
                 PZ.cfg.adaptive = (v == "1")
-            elseif k == "lang" then
-                if v == "ru" or v == "en" then PZ.cfg.lang = v end
             elseif k == "preset" then
                 if v ~= "" and v ~= "custom" then PZ.cfg.preset = v end
+            elseif k == "adaptiveStage" then
+                PZ.cfg.adaptiveStage = tonumber(v) or 0
+            elseif k == "zoomOrig1x" then
+                PZ.cfg.zoomOrig1x = v
+            elseif k == "zoomOrig2x" then
+                PZ.cfg.zoomOrig2x = v
             elseif string.find(k, "^custom%.") then
                 PZ.cfg.custom[string.sub(k, 8)] = tonumber(v)
             elseif string.find(k, "^orig%.") then
                 PZ.cfg.orig[string.sub(k, 6)] = tonumber(v)
+            elseif string.find(k, "^adaptiveSaved%.") then
+                PZ.cfg.adaptiveSaved[string.sub(k, 15)] = tonumber(v)
             end
         end
         line = reader:readLine()
@@ -280,13 +369,20 @@ function PZ.saveConfig()
     if not writer then return end
     writer:write("autoApply=" .. (PZ.cfg.autoApply and "1" or "0") .. "\n")
     writer:write("adaptive=" .. (PZ.cfg.adaptive and "1" or "0") .. "\n")
-    if PZ.cfg.lang then writer:write("lang=" .. PZ.cfg.lang .. "\n") end
     writer:write("preset=" .. (PZ.cfg.preset or "") .. "\n")
+    writer:write("adaptiveStage=" .. tostring(PZ.cfg.adaptiveStage or 0) .. "\n")
+    if PZ.cfg.zoomOrig1x then
+        writer:write("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
+        writer:write("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
+    end
     for id, v in pairs(PZ.cfg.custom) do
         if v ~= nil then writer:write("custom." .. id .. "=" .. tostring(v) .. "\n") end
     end
     for id, v in pairs(PZ.cfg.orig) do
         if v ~= nil then writer:write("orig." .. id .. "=" .. tostring(v) .. "\n") end
+    end
+    for id, v in pairs(PZ.cfg.adaptiveSaved) do
+        if v ~= nil then writer:write("adaptiveSaved." .. id .. "=" .. tostring(v) .. "\n") end
     end
     writer:close()
 end
@@ -303,6 +399,11 @@ function PZ.snapshotOriginals()
             end
         end
     end
+    if not PZ.cfg.zoomOrig1x then
+        local s1, s2 = readZoomStrings()
+        PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = s1, s2
+        changed = true
+    end
     if changed then PZ.saveConfig() end
 end
 
@@ -315,7 +416,10 @@ local function applyValueTable(tbl)
             local old = PZ.getValue(def)
             if PZ.setValue(def, v) then
                 applied = applied + 1
-                if def.restart and old ~= v then restartNeeded = true end
+                if def.restart and old ~= v then
+                    restartNeeded = true
+                    PZ.pendingRestart[def.id] = true
+                end
             end
         end
     end
@@ -323,7 +427,6 @@ local function applyValueTable(tbl)
     return applied, restartNeeded
 end
 
--- returns appliedCount, restartNeeded
 function PZ.applyPreset(name)
     local preset = PZ.presets[name]
     if not preset then return 0, false end
@@ -347,14 +450,37 @@ function PZ.setCustom(id, value)
         PZ.cfg.preset = nil
         PZ.cfg.custom[id] = value
         PZ.saveConfig()
+        if def.restart and old ~= value then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, value)
     end
     return ok, (def.restart and old ~= value) or false
 end
 
+function PZ.resetSetting(id)
+    PZ.ensureLoaded()
+    local def = PZ.settingsById[id]
+    if not def then return false end
+    local orig = PZ.cfg.orig[id]
+    if orig == nil then return false end
+    local old = PZ.getValue(def)
+    local ok = PZ.setValue(def, orig)
+    if ok then
+        PZ.saveOptions()
+        PZ.cfg.custom[id] = nil
+        if PZ.cfg.preset and PZ.presets[PZ.cfg.preset] and PZ.presets[PZ.cfg.preset][id] ~= orig then
+            PZ.cfg.preset = nil
+        end
+        PZ.saveConfig()
+        if def.restart and old ~= orig then PZ.pendingRestart[id] = true end
+        PZ.onUserChanged(id, orig)
+    end
+    return ok, (def.restart and old ~= orig) or false
+end
+
 function PZ.restoreOriginals()
     PZ.ensureLoaded()
     PZ.adaptiveReset()
+    if PZ.cfg.zoomOrig1x then PZ.setZoomLimit(0) end
     local applied = applyValueTable(PZ.cfg.orig)
     PZ.cfg.preset = nil
     PZ.cfg.custom = {}
@@ -373,6 +499,28 @@ function PZ.applySaved()
         for _, _ in pairs(PZ.cfg.custom) do hasCustom = true break end
         if hasCustom then applyValueTable(PZ.cfg.custom) end
     end
+end
+
+function PZ.presetDiff(name)
+    local preset = PZ.presets[name]
+    local diff = {}
+    if not preset then return diff end
+    for _, def in ipairs(PZ.settings) do
+        local to = preset[def.id]
+        if to ~= nil and PZ.available(def) then
+            local from = PZ.getValue(def)
+            if from ~= to then table.insert(diff, { id = def.id, from = from, to = to }) end
+        end
+    end
+    return diff
+end
+
+function PZ.availableCount()
+    local n = 0
+    for _, def in ipairs(PZ.settings) do
+        if PZ.available(def) then n = n + 1 end
+    end
+    return n
 end
 
 function PZ.valueLabel(def, value)
