@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.3.0"
+PZ.version = "1.3.1"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -241,6 +241,7 @@ function PZ:setInternal(id, value)
     PZ.ensureLoaded()
     if not PZ.cfg.internal then PZ.cfg.internal = {} end
     PZ.cfg.internal[id] = value
+    PZ._optsDirty = true
     PZ.saveConfig()
     -- Sync runtime state
     if id == "smartGC" then PZ.gcState.enabled = (value == 1) end
@@ -332,7 +333,9 @@ function PZ.available(def)
     if not obj then return false end
     local m = obj[def.get]
     if m == nil then return false end
-    return pcall(m, obj)
+    local ok, result = pcall(function() return pcall(m, obj) end)
+    if not ok then return false end
+    return result
 end
 
 -- ---- far zoom limiter (string-array option "50;75;125;150;...") ----
@@ -440,9 +443,15 @@ function PZ.getValue(def)
 end
 
 function PZ.setValue(def, value)
-    if def.kind == "zoom" then return PZ.setZoomLimit(value) end
+    if def.kind == "zoom" then
+        local ok = PZ.setZoomLimit(value)
+        if ok then PZ._optsDirty = true end
+        return ok
+    end
     if def.src == "internal" then
-        return PZ:setInternal(def.id, value)
+        local ok = PZ:setInternal(def.id, value)
+        if ok then PZ._optsDirty = true end
+        return ok
     end
     local obj = accessorObj(def)
     if not obj then return false end
@@ -452,10 +461,21 @@ function PZ.setValue(def, value)
     local arg = value
     if def.kind == "bool" then arg = (value == 1) end
     local ok = pcall(m, obj, arg)
+    if ok then PZ._optsDirty = true end
     return ok
 end
 
+PZ._optsDirty = false
+PZ._lastFlushTime = 0
+
 function PZ.saveOptions()
+    if not PZ._optsDirty then return end
+    local now = os.time()
+    if PZ._lastFlushTime and (now - PZ._lastFlushTime) < 15 then
+        return -- откладываем синхронную запись на HDD
+    end
+    PZ._lastFlushTime = now
+    PZ._optsDirty = false
     local core = coreObj()
     if core == nil then return end
     local m = core.saveOptions
@@ -553,6 +573,13 @@ function PZ.ensureLoaded()
 end
 
 function PZ.saveConfig()
+    if not PZ._optsDirty then return end
+    local now = os.time()
+    if PZ._lastFlushTime and (now - PZ._lastFlushTime) < 15 then
+        return -- откладываем синхронную запись на HDD
+    end
+    PZ._lastFlushTime = now
+    PZ._optsDirty = false
     if not PZ.cfg then return end
     local writer = PZ.configWriter(false)
     if not writer or writer.write == nil then
@@ -602,7 +629,7 @@ function PZ.snapshotOriginals()
         PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = s1, s2
         changed = true
     end
-    if changed then PZ.saveConfig() end
+    if changed then PZ._optsDirty = true PZ.saveConfig() end
 end
 
 local function applyValueTable(tbl)
@@ -633,6 +660,7 @@ function PZ.applyPreset(name)
     local applied, restartNeeded = applyValueTable(preset)
     PZ.cfg.preset = name
     PZ.cfg.custom = {}
+    PZ._optsDirty = true
     PZ.saveConfig()
     return applied, restartNeeded
 end
@@ -647,6 +675,7 @@ function PZ.setCustom(id, value)
         PZ.saveOptions()
         PZ.cfg.preset = nil
         PZ.cfg.custom[id] = value
+        PZ._optsDirty = true
         PZ.saveConfig()
         if def.restart and old ~= value then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, value)
@@ -668,6 +697,7 @@ function PZ.resetSetting(id)
         if PZ.cfg.preset and PZ.presets[PZ.cfg.preset] and PZ.presets[PZ.cfg.preset][id] ~= orig then
             PZ.cfg.preset = nil
         end
+        PZ._optsDirty = true
         PZ.saveConfig()
         if def.restart and old ~= orig then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, orig)
@@ -682,6 +712,7 @@ function PZ.restoreOriginals()
     local applied = applyValueTable(PZ.cfg.orig)
     PZ.cfg.preset = nil
     PZ.cfg.custom = {}
+    PZ._optsDirty = true
     PZ.saveConfig()
     return applied
 end
@@ -1004,11 +1035,19 @@ function PZ.entityCullingTick()
         local ok3, count = pcall(sizeM, list)
         if not ok3 or type(count) ~= "number" then return end
 
+        if count == 0 then
+            PZ.cullingState.culled = 0
+            return
+        end
+        local batchSize = 20
+        local processed = 0
+        local cursor = PZ._cullCursor or 0
         local culledCount = 0
-        for i = 0, count - 1 do
+        while processed < batchSize and processed < count do
+            local idx = cursor % count
             local getM = list.get
             if getM == nil then break end
-            local ok4, zombie = pcall(getM, list, i)
+            local ok4, zombie = pcall(getM, list, idx)
             local shouldCull = false
 
             if ok4 and zombie ~= nil then
@@ -1053,7 +1092,10 @@ function PZ.entityCullingTick()
                 end
                 culledCount = culledCount + 1
             end
+            cursor = cursor + 1
+            processed = processed + 1
         end
+        PZ._cullCursor = cursor % count
         PZ.cullingState.culled = culledCount
     end)
     if not ok then

@@ -87,31 +87,7 @@ Events.OnGameStart.Add(function()
     end
 end)
 
--- v1.3.0: ENTITY CULLING UPDATE HOOK [E]
--- Wraps IsoZombie:update() to skip the function body for culled zombies.
--- Uses a safe override pattern: store the original, call it conditionally.
--- If IsoZombie is not yet available at boot (common in B42), the hook is
--- deferred to OnGameStart when the Lua classes are fully loaded.
-local function installCullingHook()
-    if type(IsoZombie) == "table" and IsoZombie.update and not IsoZombie._hyperionOrigUpdate then
-        IsoZombie._hyperionOrigUpdate = IsoZombie.update
-        function IsoZombie:update()
-            -- Only skip if culling is active AND this zombie was marked culled
-            if PZ.cullingState.enabled and not PZ.cullingState._disabled and self.__hyperionCulled then
-                return  -- skip AI/pathfinding/animation update
-            end
-            -- Clear the flag so re-activation works after conditions change
-            if self.__hyperionCulled then self.__hyperionCulled = nil end
-            return IsoZombie._hyperionOrigUpdate(self)
-        end
-    end
-end
-
--- Attempt immediately (may work if script order puts us after class defs)
-pcall(installCullingHook)
--- And retry on game start (guaranteed classes are loaded by then)
 Events.OnGameStart.Add(function()
-    pcall(installCullingHook)
 end)
 
 Events.OnTick.Add(function()
@@ -120,8 +96,14 @@ Events.OnTick.Add(function()
     if PZ.smartGC then pcall(PZ.smartGC) end
     -- v1.3.0: experimental entity culling (timer-gated, pcall-protected internally)
     if PZ.entityCullingTick then pcall(PZ.entityCullingTick) end
-    -- v1.3.0: preemptive zone/weather scaling (p-call protected internally)
-    if PZ.preemptiveDowngrade then pcall(PZ.preemptiveDowngrade) end
+    -- v1.3.0: preemptive zone/weather scaling (once per second, not every tick)
+    if PZ.preemptiveDowngrade then
+        local now = os.time()
+        if now ~= (PZ._lastPreemptiveGate or 0) then
+            PZ._lastPreemptiveGate = now
+            pcall(PZ.preemptiveDowngrade)
+        end
+    end
 end)
 
 if Events.OnMainMenuEnter then

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.1
+
+### Fixed
+- **Frame hitching from synchronous disk writes.** `PZ.saveOptions()` and
+  `PZ.saveConfig()` are now debounced: a shared `PZ._optsDirty` flag plus a
+  15-second flush window (`PZ._lastFlushTime`) coalesce repeated saves instead
+  of hitting the disk on every settings change. `PZ.setValue()` marks the flag
+  on every successful change, and config-mutation sites (presets, custom
+  values, originals snapshot, internal settings, adaptive persistence, UI
+  toggles) mark it too, so no write is silently dropped by the gate.
+- **Settings list missing from the mod menu.** `PZ.available()` now uses a
+  double `pcall` probe, so a throwing getter can never abort the UI render
+  closure on Build 42's Kahlua2.
+- **Per-tick O(N) zombie scan.** `PZ.entityCullingTick()` now processes a
+  rotating batch of 20 zombies per tick through a round-robin cursor
+  (`PZ._cullCursor`) instead of scanning the entire zombie list every tick.
+  Per-zombie distance/LOS/sound checks and the cull action are unchanged.
+- **`IsoZombie:update()` Lua override removed.** `installCullingHook` and both
+  of its install calls are deleted: overriding the per-zombie update in Lua
+  added unacceptable overhead to every entity update. Culling still uses
+  `setUpdateOnlyWhenVisible` when the engine exposes it.
+- **Preemptive scaling gated to 1 Hz.** `PZ.preemptiveDowngrade` now runs at
+  most once per second (`PZ._lastPreemptiveGate`) instead of every tick.
+- `PZ.version` and `mod.info` bumped to 1.3.1.
+
 ## 1.2.4
 
 ### Fixed
