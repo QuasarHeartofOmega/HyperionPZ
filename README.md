@@ -59,7 +59,7 @@ Lua-мод, который выжимает максимум FPS из слабы
       media/lua/shared/Translate/EN/IG_UI_EN.txt
     tests/            -- harness + smoke + adaptive + presets (Lua 5.1)
 
-Конфиг: `Zomboid/Lua/HyperionPZ.ini`. **Удаление файла = полный сброс.**
+Конфиг: `Zomboid/mod_storage/HyperionPZ/HyperionPZ.ini` (Build 42 ModStorage; в 1.2.1 и ранее — `Zomboid/Lua/HyperionPZ.ini`). **Удаление файла = полный сброс.**
 
 ## Что крутить в первую очередь на слабом ПК
 | Настройка | Почему |
@@ -84,7 +84,7 @@ Lua-мод, который выжимает максимум FPS из слабы
 ## Troubleshooting
 - **Нет строк настроек / все серые:** обновите мод до **1.2.1** (пробник доступности `PZ.available()` больше не вызывает несуществующий метод B42 — это спамило в `console.txt` `Object tried to call nil` и обрывало отрисовку окна; в 1.2.0 фикс был неполным). Если не помогло — пришлите `Zomboid/console.txt` (поиск `HyperionPZ`, `stack traceback` после F8).
 - **F8 не открывает / конфликт:** переназначьте клавишу «HyperionPZ» в Options → Key Bindings.
-- **Полный сброс:** удалите `Zomboid/Lua/HyperionPZ.ini` и нажмите «Вернуть исходные настройки».
+- **Полный сброс:** удалите `Zomboid/mod_storage/HyperionPZ/HyperionPZ.ini` (или старый `Zomboid/Lua/HyperionPZ.ini`) и нажмите «Вернуть исходные настройки».
 - **Build 41 не поддерживается** — мод только для 42.x.
 - **Экспериментальные опции `[Э]`** (рэгдоллы, физика ударов, эффект поиска, HD предметов, качество освещения, ограничитель зума, адаптив): API может меняться между версиями игры; если что-то не так — выключите.
 

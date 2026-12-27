@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.2
+
+### Fixed
+- **Deprecated file I/O removed (Build 42).** `Core.lua` used the legacy
+  `getFileReader`/`getFileWriter` globals, which Build 42 reports as deprecated
+  in `console.txt`. Persistence now goes through the per-mod `ModStorage`
+  (`getModStorage():reader()` / `getModStorage():writer()`), i.e.
+  `Zomboid/mod_storage/HyperionPZ/HyperionPZ.ini`. Every `ModStorage` member is
+  indexed before it is called, so a build that lacks one of them cannot raise the
+  Kahlua "Object tried to call nil" exception. The legacy globals remain only as
+  a Build 41 / test-harness fallback and are never reached on Build 42.
+  *Note:* settings saved by 1.2.1 and earlier stay in the old
+  `Zomboid/Lua/HyperionPZ.ini` and are not migrated — re-apply your preset once.
+- **Nil call in the render loop.** `UI:render` and `List:render` called
+  `PZ.available`, `PZ.availableCount`, `PZ.valueLabel`, `PZ.adaptiveStatusText`,
+  `TextManager:MeasureStringX`, `TextManager:getFontHeight` and the stencil
+  methods directly. On a build where any of these is missing, Kahlua raises
+  "Object tried to call nil" and logs a full stack trace on **every frame** — the
+  `pcall` around `render` only prevents the crash, not the console spam. All of
+  them are now reached through the nil-checked `callOr`/`measureX` helpers,
+  `PZ.cfg.custom` is type-checked before `next()`, and a missing settings engine
+  draws a single warning line instead of throwing on every frame.
+
+### Tests
+- `tests/harness.lua` provides a `getModStorage()` stub (`reader`/`writer`/
+  `appender`, with `reader` returning `nil` for a missing file) so the Build 42
+  persistence path is covered by the existing roundtrip tests.
+
 ## 1.2.1
 
 ### Fixed

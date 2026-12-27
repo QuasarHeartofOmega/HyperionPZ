@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.2.1"
+PZ.version = "1.2.2"
 PZ.configFile = "HyperionPZ.ini"
 
 local okCore, JavaCore = pcall(require, "zombie/core/Core")
@@ -372,14 +372,75 @@ function PZ.saveOptions()
     end
 end
 
+-- ---- config file I/O (Build 42) ----
+-- getFileReader()/getFileWriter() are the legacy LuaManager globals; Build 42
+-- routes per-mod files through ModStorage (cache/mod_storage/<ModID>/) and logs
+-- a deprecation warning for every legacy call. ModStorage members are indexed
+-- before they are called: on B42's Kahlua2, calling a member that does not exist
+-- raises "Object tried to call nil" and is logged with a stack trace even inside
+-- pcall. Indexing a missing member only returns nil.
+local function modStorage()
+    if getModStorage == nil then return nil end
+    local ok, st = pcall(getModStorage)
+    if ok and st ~= nil then return st end
+    return nil
+end
+
+local function storageCall(st, method, ...)
+    if st == nil then return nil end
+    local m = st[method]
+    if m == nil then return nil end
+    local ok, v = pcall(m, st, ...)
+    if ok then return v end
+    return nil
+end
+
+-- Returns a reader (readLine/close) or nil when there is nothing to read.
+function PZ.configReader()
+    local st = modStorage()
+    if st ~= nil then
+        if st.reader ~= nil then
+            -- Do NOT fall back to the deprecated globals when ModStorage is
+            -- present but the config does not exist yet: on Build 42 that
+            -- would still emit the deprecation warning we are removing here.
+            if storageCall(st, "exists", PZ.configFile) == false then return nil end
+            return storageCall(st, "reader", PZ.configFile)
+        end
+    elseif getFileReader ~= nil then
+        -- Build 41 / test-harness fallback (never used on Build 42).
+        local ok, r = pcall(getFileReader, PZ.configFile, true)
+        if ok then return r end
+    end
+    return nil
+end
+
+-- Returns a writer (write/close) or nil. append=false truncates the file.
+function PZ.configWriter(append)
+    local st = modStorage()
+    if st ~= nil then
+        local method = append and "appender" or "writer"
+        if st[method] ~= nil then
+            return storageCall(st, method, PZ.configFile)
+        end
+    elseif getFileWriter ~= nil then
+        local ok, w = pcall(getFileWriter, PZ.configFile, true, append == true)
+        if ok then return w end
+    end
+    return nil
+end
+
 function PZ.ensureLoaded()
     if PZ.cfg then return end
     PZ.cfg = {
         autoApply = true, adaptive = false, preset = nil, custom = {}, orig = {},
         adaptiveSaved = {}, adaptiveStage = 0, zoomOrig1x = nil, zoomOrig2x = nil,
     }
-    local reader = getFileReader(PZ.configFile, true)
+    local reader = PZ.configReader()
     if not reader then return end
+    if reader.readLine == nil then
+        if reader.close ~= nil then pcall(reader.close, reader) end
+        return
+    end
     local line = reader:readLine()
     while line do
         local k, v = string.match(line, "^([^=]+)=(.*)$")
@@ -406,31 +467,35 @@ function PZ.ensureLoaded()
         end
         line = reader:readLine()
     end
-    reader:close()
+    if reader.close ~= nil then pcall(reader.close, reader) end
 end
 
 function PZ.saveConfig()
     if not PZ.cfg then return end
-    local writer = getFileWriter(PZ.configFile, true, false)
-    if not writer then return end
-    writer:write("autoApply=" .. (PZ.cfg.autoApply and "1" or "0") .. "\n")
-    writer:write("adaptive=" .. (PZ.cfg.adaptive and "1" or "0") .. "\n")
-    writer:write("preset=" .. (PZ.cfg.preset or "") .. "\n")
-    writer:write("adaptiveStage=" .. tostring(PZ.cfg.adaptiveStage or 0) .. "\n")
+    local writer = PZ.configWriter(false)
+    if not writer or writer.write == nil then
+        if writer and writer.close ~= nil then pcall(writer.close, writer) end
+        return
+    end
+    local w = function(s) pcall(writer.write, writer, s) end
+    w("autoApply=" .. (PZ.cfg.autoApply and "1" or "0") .. "\n")
+    w("adaptive=" .. (PZ.cfg.adaptive and "1" or "0") .. "\n")
+    w("preset=" .. (PZ.cfg.preset or "") .. "\n")
+    w("adaptiveStage=" .. tostring(PZ.cfg.adaptiveStage or 0) .. "\n")
     if PZ.cfg.zoomOrig1x then
-        writer:write("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
-        writer:write("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
+        w("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
+        w("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
     end
     for id, v in pairs(PZ.cfg.custom) do
-        if v ~= nil then writer:write("custom." .. id .. "=" .. tostring(v) .. "\n") end
+        if v ~= nil then w("custom." .. id .. "=" .. tostring(v) .. "\n") end
     end
     for id, v in pairs(PZ.cfg.orig) do
-        if v ~= nil then writer:write("orig." .. id .. "=" .. tostring(v) .. "\n") end
+        if v ~= nil then w("orig." .. id .. "=" .. tostring(v) .. "\n") end
     end
     for id, v in pairs(PZ.cfg.adaptiveSaved) do
-        if v ~= nil then writer:write("adaptiveSaved." .. id .. "=" .. tostring(v) .. "\n") end
+        if v ~= nil then w("adaptiveSaved." .. id .. "=" .. tostring(v) .. "\n") end
     end
-    writer:close()
+    if writer.close ~= nil then pcall(writer.close, writer) end
 end
 
 function PZ.snapshotOriginals()

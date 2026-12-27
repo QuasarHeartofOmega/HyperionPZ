@@ -26,6 +26,27 @@ local PRESET_COLORS = {
     ultraquality = { r = 0.85, g = 0.35, b = 0.55 },
 }
 
+-- Kahlua-safe call: on Build 42 calling a member/global that does not exist
+-- raises "Object tried to call nil", which KahluaThread logs with a full stack
+-- trace EVEN when the call is wrapped in pcall. Because UI:render/List:render run
+-- every frame, one missing engine API would flood console.txt. Check first.
+local function callOr(fn, ...)
+    if fn == nil then return nil end
+    local ok, v = pcall(fn, ...)
+    if ok then return v end
+    return nil
+end
+
+-- TextManager:MeasureStringX is a Java member; fall back to a rough estimate
+-- instead of throwing when the build does not expose it.
+local function measureX(tm, font, text)
+    if tm ~= nil and tm.MeasureStringX ~= nil then
+        local ok, v = pcall(tm.MeasureStringX, tm, font, text)
+        if ok and type(v) == "number" then return v end
+    end
+    return #text * 6
+end
+
 local function wrapText(text, font, maxWidth)
     local lines = {}
     local tm = getTextManager()
@@ -33,7 +54,7 @@ local function wrapText(text, font, maxWidth)
         local line = ""
         for word in string.gmatch(para, "%S+") do
             local trial = (line == "") and word or (line .. " " .. word)
-            if tm:MeasureStringX(font, trial) > maxWidth and line ~= "" then
+            if measureX(tm, font, trial) > maxWidth and line ~= "" then
                 table.insert(lines, line)
                 line = word
             else
@@ -72,10 +93,10 @@ end
 function List:buildRows()
     self.rows = {}
     local y = 0
-    for _, group in ipairs(PZ.groups) do
+    for _, group in ipairs(PZ.groups or {}) do
         table.insert(self.rows, { type = "header", group = group, y = y })
         y = y + HEADER_H
-        for _, def in ipairs(PZ.settings) do
+        for _, def in ipairs(PZ.settings or {}) do
             if def.group == group then
                 table.insert(self.rows, { type = "setting", def = def, y = y })
                 y = y + ROW_H
@@ -124,7 +145,7 @@ function List:render()
     local state = PZ.adaptiveState
 
     -- stencil: rows never draw outside the list viewport
-    self:setStencilRect(0, 0, w, h)
+    if self.setStencilRect ~= nil then self:setStencilRect(0, 0, w, h) end
     for _, row in ipairs(self.rows) do
         local ry = row.y - self.scroll
         if ry + HEADER_H >= 0 and ry <= h then
@@ -134,7 +155,7 @@ function List:render()
                     C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, small)
             else
                 local def = row.def
-                local avail = PZ.available(def)
+                local avail = callOr(PZ.available, def) == true
                 local v = self.ui and self.ui.vals[def.id] or nil
                 local orig = PZ.cfg and PZ.cfg.orig[def.id] or nil
                 local changed = avail and orig ~= nil and v ~= nil and v ~= orig
@@ -155,11 +176,11 @@ function List:render()
                 local tb = avail and C_TEXT.b or 0.40
                 self:drawText(name, 10, ry + 5, tr, tg, tb, 1, small)
                 if lowered then
-                    local nw = tm:MeasureStringX(small, name)
+                    local nw = measureX(tm, small, name)
                     self:drawText("[A]", 14 + nw, ry + 5, C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 1, small)
                 end
-                local vlabel = avail and PZ.valueLabel(def, v) or PZ.t("unavailable")
-                local vw = tm:MeasureStringX(small, vlabel)
+                local vlabel = avail and (callOr(PZ.valueLabel, def, v) or "?") or PZ.t("unavailable")
+                local vw = measureX(tm, small, vlabel)
                 local vx = w - 52 - vw
                 local vr, vg, vb = C_GREEN.r, C_GREEN.g, C_GREEN.b
                 if changed then vr, vg, vb = C_ACCENT.r, C_ACCENT.g, C_ACCENT.b end
@@ -194,7 +215,7 @@ function List:render()
             end
         end
     end
-    self:clearStencilRect()
+    if self.clearStencilRect ~= nil then self:clearStencilRect() end
 
     -- scrollbar
     if self:maxScroll() > 0 then
@@ -326,13 +347,21 @@ function UI:render()
     self.regions = {}
     self.hoverTip = nil
 
+    -- Core.lua failed to load (or an older build renamed the engine API):
+    -- draw a single line instead of throwing a nil call on every frame.
+    if not PZ.settings or not PZ.settingsById then
+        self:drawText("[HyperionPZ] settings engine not loaded - see console.txt",
+            14, 14, 1, 0.55, 0.45, 0.45, 1, UIFont.Small)
+        return
+    end
+
     local w, h = self:getWidth(), self:getHeight()
     local mx = getMouseX() - self:getAbsoluteX()
     local my = getMouseY() - self:getAbsoluteY()
     local small = UIFont.Small
     local medium = UIFont.Medium
     local tm = getTextManager()
-    local fh = tm:getFontHeight(small)
+    local fh = tm and tm.getFontHeight ~= nil and tm:getFontHeight(small) or 12
 
     -- title bar
     self:drawRect(0, 0, w, 46, 1, 0.10, 0.12, 0.16)
@@ -344,7 +373,7 @@ function UI:render()
     local ft = PZ.getMeasuredFrameTime and PZ.getMeasuredFrameTime() or nil
     local fpsTxt = PZ.t("fpsLabel") .. ": " .. (fps and string.format("%.0f", fps) or "--")
         .. "  |  " .. (ft and string.format("%.1f ms", ft) or "-- ms")
-    local fw = tm:MeasureStringX(small, fpsTxt)
+    local fw = measureX(tm, small, fpsTxt)
     self:drawText(fpsTxt, w - fw - 52, 14, C_GREEN.r, C_GREEN.g, C_GREEN.b, 1, small)
 
     -- close button
@@ -375,7 +404,7 @@ function UI:render()
     local curName = PZ.t("none")
     if PZ.cfg and PZ.cfg.preset then
         curName = PZ.t("preset_" .. PZ.cfg.preset)
-    elseif PZ.cfg and next(PZ.cfg.custom) then
+    elseif PZ.cfg and type(PZ.cfg.custom) == "table" and next(PZ.cfg.custom) then
         curName = PZ.t("custom")
     end
     self:drawText(PZ.t("current") .. ": " .. curName, 14, py, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, small)
@@ -431,7 +460,7 @@ function UI:render()
     -- right column header + availability counter
     local listW = w - LIST_X - 14
     self:drawText(PZ.t("settings"), LIST_X, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
-    local cnt = PZ.availableCount()
+    local cnt = callOr(PZ.availableCount) or 0
     local cntTxt = PZ.t("availableCount") .. ": " .. cnt .. "/" .. #PZ.settings
     self:drawText(cntTxt, LIST_X + 170, 62,
         cnt > 0 and C_GREEN.r or C_ORANGE.r, cnt > 0 and C_GREEN.g or C_ORANGE.g,
@@ -467,7 +496,7 @@ function UI:render()
     local by = h - BOTTOM_H
     self:drawRect(0, by, w, BOTTOM_H, 1, 0.08, 0.09, 0.12)
     self:drawRect(0, by, w, 1, 1, 0.22, 0.28, 0.36)
-    local info = tip or PZ.adaptiveStatusText()
+    local info = tip or callOr(PZ.adaptiveStatusText) or ""
     local lines = wrapText(info, small, w - 28)
     local ty = by + 8
     for i = 1, math.min(#lines, 4) do
@@ -482,7 +511,7 @@ function UI:render()
 
     -- status message
     if self.status and os.time() - self.statusTime < 6 then
-        local sw = tm:MeasureStringX(small, self.status)
+        local sw = measureX(tm, small, self.status)
         self:drawRect(w - sw - 28, by - 26, sw + 18, 22, 0.9, 0.10, 0.30, 0.15)
         self:drawText(self.status, w - sw - 19, by - 23, 0.6, 1, 0.7, 1, small)
     end
@@ -493,8 +522,9 @@ function UI:render()
 end
 
 function UI:renderPreview(x, y, w, h, font)
+    if not PZ.settingsById then return end
     local tm = getTextManager()
-    local fh = tm:getFontHeight(font)
+    local fh = tm and tm.getFontHeight ~= nil and tm:getFontHeight(font) or 12
     self:drawRect(x, y, w, h, 1, 0.10, 0.11, 0.15)
     self:drawRectBorder(x, y, w, h, 1, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b)
     self:drawText(PZ.t("previewTitle") .. ": " .. PZ.t("preset_" .. self.preview.name),
@@ -508,8 +538,8 @@ function UI:renderPreview(x, y, w, h, font)
     for i = 1, math.min(#diff, maxRows) do
         local d = diff[i]
         local def = PZ.settingsById[d.id]
-        local line = PZ.t("s_" .. d.id) .. ": " .. PZ.valueLabel(def, d.from)
-            .. " -> " .. PZ.valueLabel(def, d.to)
+        local line = PZ.t("s_" .. d.id) .. ": " .. (callOr(PZ.valueLabel, def, d.from) or "?")
+            .. " -> " .. (callOr(PZ.valueLabel, def, d.to) or "?")
         self:drawText(line, x + 12, ty, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, font)
         ty = ty + fh + 4
     end

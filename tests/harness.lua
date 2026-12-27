@@ -72,6 +72,40 @@ function getTextOrNull(key)
 end
 
 H.files = {}
+
+-- Build 42 per-mod storage: cache/mod_storage/<ModID>/ (replaces the legacy
+-- getFileReader/getFileWriter globals in 1.2.2). reader() returns nil when the
+-- file does not exist, exactly like ModStorage does in the game.
+function getModStorage()
+    return {
+        reader = function(self, name)
+            local content = H.files[name]
+            if content == nil then return nil end
+            local lines = {}
+            for l in string.gmatch(content, "[^\n]+") do table.insert(lines, l) end
+            local i = 0
+            return {
+                readLine = function(s) i = i + 1; return lines[i] end,
+                close = function(s) end,
+            }
+        end,
+        writer = function(self, name)
+            local buf = {}
+            return {
+                write = function(s, str) table.insert(buf, str) end,
+                close = function(s) H.files[name] = table.concat(buf) end,
+            }
+        end,
+        appender = function(self, name)
+            local buf = { H.files[name] or "" }
+            return {
+                write = function(s, str) table.insert(buf, str) end,
+                close = function(s) H.files[name] = table.concat(buf) end,
+            }
+        end,
+    }
+end
+
 function getFileReader(name, create)
     local content = H.files[name] or ""
     local lines = {}
