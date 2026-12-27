@@ -4,7 +4,7 @@ local check, PZ, store = H.check, H.PZ, H.store
 
 PZ.ensureLoaded()
 check(PZ.getLang() == "ru", "language auto-detected as ru")
-check(PZ.t("preset_ultraperf") == "Ультра-производительность", "RU strings resolve via getTextOrNull")
+check(PZ.t("preset_ultraperf") == "Ультра-производительность", "RU strings resolve via getText")
 check(#keyBinding == 1 and keyBinding[1].key == 66, "F8 keybinding registered once")
 check(#PZ.settings == 34, "34 settings defined")
 check(PZ.availableCount() == 34, "all 34 settings available via pcall probe")

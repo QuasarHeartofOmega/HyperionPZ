@@ -5,6 +5,15 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
+-- Build 42's Kahlua2 may expose the base `next` as nil, and calling a nil
+-- global is the "Object tried to call nil" error that used to abort UI:render.
+-- pairs() is used all over this mod and is always present, so use it instead.
+local function tableNonEmpty(t)
+    if type(t) ~= "table" then return false end
+    for _ in pairs(t) do return true end
+    return false
+end
+
 local HORDE_RADIUS = 35      -- tiles around the player (30-40 per design)
 local HORDE_COUNT = 30       -- zombies inside the radius = "horde nearby"
 local RAIN_LEVEL = 0.6
@@ -177,7 +186,7 @@ end
 function PZ.adaptiveRestoreInterrupted()
     PZ.ensureLoaded()
     local saved = PZ.cfg.adaptiveSaved
-    if not saved or not next(saved) then return 0 end
+    if not saved or not tableNonEmpty(saved) then return 0 end
     local n = 0
     for id, v in pairs(saved) do
         local def = PZ.settingsById[id]

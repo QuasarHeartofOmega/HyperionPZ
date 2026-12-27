@@ -20,22 +20,35 @@ PZ.ensureLoaded()
 check(PZ.cfg.custom.waterQuality == 2, "config roundtrip via getModStorage only")
 
 -- ------------------------------------------------------------ localization
--- pcall(nil, ...) is the exact "Object tried to call nil in pcall" crash, so
--- PZ.t must existence-check getTextOrNull/getText before touching pcall.
+-- Build 42: getTextOrNull is gone from the Kahlua base library. PZ.t must not
+-- touch it (pcall(nil, ...) is the exact "Object tried to call nil in pcall"
+-- crash) and must resolve the string through getText() instead.
 local savedGetTextOrNull = getTextOrNull
+local savedGetText = getText
 getTextOrNull = nil
 local caught = H.caught
 local ok, txt = pcall(PZ.t, "preset_ultraperf")
 check(ok, "PZ.t does not throw when getTextOrNull is missing")
-check(txt == "Ultra Performance", "PZ.t falls back to Strings.lua English")
-getTextOrNull = savedGetTextOrNull
-getTextOrNull = nil
+check(txt == "Ультра-производительность", "PZ.t resolves the string through getText()")
+
+-- getText() returning the key itself means "no translation" (that is what PZ
+-- does for a missing table entry): fall back to Strings.lua English.
+getText = function(key) return key end
+ok, txt = pcall(PZ.t, "preset_ultraperf")
+check(ok and txt == "Ultra Performance", "key-only getText() result still falls back")
+
+-- ... and so does an empty result.
 getText = function() return "" end
 ok, txt = pcall(PZ.t, "preset_ultraperf")
 check(ok and txt == "Ultra Performance", "empty getText() result still falls back")
+
+-- With both globals gone the raw key is the only thing left.
 getText = nil
-getTextOrNull = savedGetTextOrNull
+ok, txt = pcall(PZ.t, "preset_ultraperf")
+check(ok and txt == "Ultra Performance", "PZ.t falls back when both are missing")
 check(H.caught == caught, "PZ.t never invokes a nil engine function")
+getText = savedGetText
+getTextOrNull = savedGetTextOrNull
 
 -- ------------------------------------------------------- UI render / presets
 PZ.openUI()
@@ -51,7 +64,7 @@ H.mouseX, H.mouseY = ui:getAbsoluteX() + 100, ui:getAbsoluteY() + 90
 caught = H.caught
 ui:render()
 check(H.caught == caught, "render makes no failing call with a bare TextManager")
-check(#ui.regions > 5, "click regions built with a bare TextManager")
+check(#ui.regions >= 9, "all 9 regions registered: 5 presets + close/adaptive/auto/restore")
 check(#ui.list.regions > 10, "settings rows built with a bare TextManager")
 
 check(ui:clickRegion(100, 90, 1) == true, "preset click is handled")

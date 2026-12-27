@@ -66,9 +66,22 @@ function perf:setLightingQuality(v) store.lightingQuality = v end
 assert(loadfile("42/media/lua/shared/Translate/RU/IG_UI_RU.txt"))()
 assert(loadfile("42/media/lua/shared/Translate/EN/IG_UI_EN.txt"))()
 H.trans = { RU = IG_UI_RU, EN = IG_UI_EN }
-function getTextOrNull(key)
+local function transLookup(key)
     local lang = (core.language == "Russian") and "RU" or "EN"
     return H.trans[lang][key]
+end
+
+function getTextOrNull(key)
+    return transLookup(key)
+end
+
+-- Build 42: getTextOrNull is gone from the Kahlua base library, so the mod
+-- reads every string through getText(), which returns the key itself when the
+-- translation table has no entry for it.
+function getText(key)
+    local txt = transLookup(key)
+    if txt == nil or txt == "" then return key end
+    return txt
 end
 
 H.files = {}

@@ -38,6 +38,17 @@ local function callOr(fn, ...)
     return nil
 end
 
+-- Non-empty table test without the base `next`: Build 42's Kahlua2 can expose
+-- `next` as nil, and calling a nil global is exactly the
+-- "Object tried to call nil" error that aborted UI:render on the
+-- current-preset line (the window then kept only the close + preset regions).
+-- pairs() is used throughout this mod and is always available.
+local function tableNonEmpty(t)
+    if type(t) ~= "table" then return false end
+    for _ in pairs(t) do return true end
+    return false
+end
+
 -- TextManager:MeasureStringX is a Java member; index it first (a missing member
 -- must never reach pcall -- on Kahlua2 pcall(nil, ...) throws
 -- "Object tried to call nil in pcall" before it can protect anything) and fall
@@ -377,19 +388,40 @@ function UI:render()
     self.regions = {}
     self.hoverTip = nil
 
-    -- Core.lua failed to load (or an older build renamed the engine API):
-    -- draw a single line instead of throwing a nil call on every frame.
-    if not PZ.settings or not PZ.settingsById then
-        self:drawText("[HyperionPZ] settings engine not loaded - see console.txt",
-            14, 14, 1, 0.55, 0.45, 0.45, 1, UIFont.Small)
-        return
-    end
-
-    local w, h = self:getWidth(), self:getHeight()
+    -- Preset buttons FIRST: nothing above this line may throw. On Build 42's
+    -- Kahlua2 a nil member call aborts the whole render closure even inside
+    -- pcall; when that happens before the buttons' click regions are
+    -- registered, every preset click is dead (console shows regions=6 instead
+    -- of 9+). Drawing and registering them here guarantees the regions exist on
+    -- every frame, whatever happens in the rest of render().
     local mx = getMouseX() - self:getAbsoluteX()
     local my = getMouseY() - self:getAbsoluteY()
     local small = UIFont.Small
     local medium = UIFont.Medium
+    self:drawText(PZ.t("presets"), 14, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
+    local py = 82
+    for _, name in ipairs(PZ.presetOrder or {}) do
+        local col = PRESET_COLORS[name] or { r = 0.5, g = 0.5, b = 0.5 }
+        local hover = mx >= 14 and mx <= LEFT_W and my >= py and my <= py + 36
+        local active = PZ.cfg and PZ.cfg.preset == name
+        local a = active and 0.85 or (hover and 0.55 or 0.28)
+        self:drawRect(14, py, LEFT_W - 14, 36, a, col.r, col.g, col.b)
+        self:drawRectBorder(14, py, LEFT_W - 14, 36, active and 1 or 0.4, col.r, col.g, col.b)
+        self:drawText(PZ.t("preset_" .. name), 24, py + 9, 1, 1, 1, 1, small)
+        self:addRegion(14, py, LEFT_W - 14, 36, "preset", name,
+            PZ.t("preset_" .. name) .. "\n" .. PZ.t("preset_" .. name .. "_desc"))
+        py = py + 42
+    end
+
+    -- Core.lua failed to load (or an older build renamed the engine API):
+    -- draw a single line instead of throwing a nil call on every frame.
+    if not PZ.settings or not PZ.settingsById then
+        self:drawText("[HyperionPZ] settings engine not loaded - see console.txt",
+            14, 14, 1, 0.55, 0.45, 0.45, 1, small)
+        return
+    end
+
+    local w, h = self:getWidth(), self:getHeight()
     local tm = textManager()
     -- Font height without obj:method(): on Kahlua2 a nil member makes the whole
     -- render (and with it every click region) abort, which is why the preset
@@ -408,10 +440,19 @@ function UI:render()
     self:drawText(PZ.t("title"), 14, 6, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, medium)
     self:drawText(PZ.t("subtitle") .. "  |  v" .. PZ.version, 14, 27, C_DIM.r, C_DIM.g, C_DIM.b, 1, small)
 
-    -- live FPS / frametime in the header (type-check before calling: FpsMeter.lua
-    -- may not be loaded and a nil function would abort the render)
-    local fps = (type(PZ.getMeasuredFPS) == "function") and PZ.getMeasuredFPS() or nil
-    local ft = (type(PZ.getMeasuredFrameTime) == "function") and PZ.getMeasuredFrameTime() or nil
+    -- live FPS / frametime in the header. FpsMeter.lua may not be loaded and a
+    -- nil function aborts the render, so every call is existence-checked and
+    -- wrapped in pcall; a failure leaves the field empty ("--").
+    local fps = nil
+    local ft = nil
+    if type(PZ.getMeasuredFPS) == "function" then
+        local ok, v = pcall(PZ.getMeasuredFPS)
+        if ok then fps = v end
+    end
+    if type(PZ.getMeasuredFrameTime) == "function" then
+        local ok, v = pcall(PZ.getMeasuredFrameTime)
+        if ok then ft = v end
+    end
     local fpsTxt = PZ.t("fpsLabel") .. ": " .. (fps and string.format("%.0f", fps) or "--")
         .. "  |  " .. (ft and string.format("%.1f ms", ft) or "-- ms")
     local fw = measureX(tm, small, fpsTxt)
@@ -424,28 +465,13 @@ function UI:render()
     self:drawTextCentre("X", cbx + cbw / 2, cby + 5, 1, 1, 1, 1, medium)
     self:addRegion(cbx, cby, cbw, cbw, "close")
 
-    -- left column: presets
-    self:drawText(PZ.t("presets"), 14, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
-    local py = 82
-    for _, name in ipairs(PZ.presetOrder) do
-        local col = PRESET_COLORS[name]
-        local hover = mx >= 14 and mx <= LEFT_W and my >= py and my <= py + 36
-        local active = PZ.cfg and PZ.cfg.preset == name
-        local a = active and 0.85 or (hover and 0.55 or 0.28)
-        self:drawRect(14, py, LEFT_W - 14, 36, a, col.r, col.g, col.b)
-        self:drawRectBorder(14, py, LEFT_W - 14, 36, active and 1 or 0.4, col.r, col.g, col.b)
-        self:drawText(PZ.t("preset_" .. name), 24, py + 9, 1, 1, 1, 1, small)
-        self:addRegion(14, py, LEFT_W - 14, 36, "preset", name,
-            PZ.t("preset_" .. name) .. "\n" .. PZ.t("preset_" .. name .. "_desc"))
-        py = py + 42
-    end
-
-    -- current preset + description
+    -- current preset + description (the preset buttons themselves are drawn
+    -- and registered at the very top of render(), see above)
     py = py + 6
     local curName = PZ.t("none")
     if PZ.cfg and PZ.cfg.preset then
         curName = PZ.t("preset_" .. PZ.cfg.preset)
-    elseif PZ.cfg and type(PZ.cfg.custom) == "table" and next(PZ.cfg.custom) then
+    elseif PZ.cfg and tableNonEmpty(PZ.cfg.custom) then
         curName = PZ.t("custom")
     end
     self:drawText(PZ.t("current") .. ": " .. curName, 14, py, C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 1, small)
@@ -501,7 +527,11 @@ function UI:render()
     -- right column header + availability counter
     local listW = w - LIST_X - 14
     self:drawText(PZ.t("settings"), LIST_X, 58, C_TEXT.r, C_TEXT.g, C_TEXT.b, 1, medium)
-    local cnt = (type(PZ.availableCount) == "function") and PZ.availableCount() or 0
+    local cnt = 0
+    if type(PZ.availableCount) == "function" then
+        local ok, v = pcall(PZ.availableCount)
+        if ok and type(v) == "number" then cnt = v end
+    end
     local cntTxt = PZ.t("availableCount") .. ": " .. cnt .. "/" .. #PZ.settings
     self:drawText(cntTxt, LIST_X + 170, 62,
         cnt > 0 and C_GREEN.r or C_ORANGE.r, cnt > 0 and C_GREEN.g or C_ORANGE.g,
@@ -537,7 +567,13 @@ function UI:render()
     local by = h - BOTTOM_H
     self:drawRect(0, by, w, BOTTOM_H, 1, 0.08, 0.09, 0.12)
     self:drawRect(0, by, w, 1, 1, 0.22, 0.28, 0.36)
-    local info = tip or ((type(PZ.adaptiveStatusText) == "function") and PZ.adaptiveStatusText() or "") or ""
+    local info = ""
+    if tip then
+        info = tip
+    elseif type(PZ.adaptiveStatusText) == "function" then
+        local ok, v = pcall(PZ.adaptiveStatusText)
+        if ok and type(v) == "string" then info = v end
+    end
     local lines = wrapText(info, small, w - 28)
     local ty = by + 8
     for i = 1, math.min(#lines, 4) do

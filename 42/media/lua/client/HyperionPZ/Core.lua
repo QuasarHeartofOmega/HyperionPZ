@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.2.3"
+PZ.version = "1.2.4"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -229,20 +229,25 @@ function PZ.getLang()
     return PZ.detectLang()
 end
 
--- Localization: game language via getTextOrNull (Translate/RU, Translate/EN),
--- ASCII English fallback from Strings.lua when translation files are missing.
+-- Localization: getTextOrNull does NOT work in Build 42 (it is gone from the
+-- Kahlua base library), so it must never be called -- doing so is what made the
+-- settings window show raw IGUI_HyperionPZ_... keys. Translate through
+-- getText(), and treat "returns the key itself" as "no translation" (PZ does
+-- that when the table has no entry for the key). Then fall back to the ASCII
+-- English strings in Strings.lua, and only then to the raw key.
 -- Every engine function is existence-checked BEFORE pcall(): pcall(nil, ...) is
 -- exactly the "Object tried to call nil in pcall" crash from console.txt.
 function PZ.t(key)
-    if type(getTextOrNull) == "function" then
-        local ok, txt = pcall(getTextOrNull, "IGUI_HyperionPZ_" .. key)
-        if ok and type(txt) == "string" and txt ~= "" then return txt end
-    end
+    local fullKey = "IGUI_HyperionPZ_" .. key
     if type(getText) == "function" then
-        local ok, txt = pcall(getText, "IGUI_HyperionPZ_" .. key)
-        if ok and type(txt) == "string" and txt ~= "" then return txt end
+        local ok, txt = pcall(getText, fullKey)
+        if ok and type(txt) == "string" and txt ~= "" and txt ~= fullKey then
+            return txt
+        end
     end
-    if PZ.L and PZ.L.en and PZ.L.en[key] then return PZ.L.en[key] end
+    if PZ.L and PZ.L.en and PZ.L.en[key] then
+        return PZ.L.en[key]
+    end
     return key
 end
 

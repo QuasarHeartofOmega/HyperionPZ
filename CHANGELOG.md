@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.4
+
+### Fixed
+- **Raw `IGUI_HyperionPZ_...` keys in the window (Build 42).** `PZ.t()` still
+  tried `getTextOrNull` first. That global is gone from Build 42's Kahlua base
+  library, so the lookup never succeeded and every label fell back to the key
+  itself. `getTextOrNull` is no longer referenced anywhere in the mod:
+  `PZ.t()` now goes through `getText()`, treats "returns the key itself" as
+  "no translation" (PZ does exactly that for missing entries), then falls back
+  to the ASCII English strings in `Strings.lua`, and only then to the raw key.
+- **`Object tried to call nil in pcall` at `UI.lua:448`, dead bottom controls.**
+  The current-preset line called the base global `next(PZ.cfg.custom)`; on
+  Build 42's Kahlua2 that global is nil, so the render closure aborted right
+  after the preset buttons and before the adaptive/auto-apply/restore regions
+  were registered (`regions=6` instead of `9+`). All three controls are alive
+  again; the same nil-safe helper replaced `next()` in `Adaptive.lua`
+  (`adaptiveRestoreInterrupted`).
+- **Preset click regions are registered first.** The preset drawing/region loop
+  moved to the very top of `UI:render()`, immediately after `self.regions = {}`
+  and `self.hoverTip = nil`, so the five preset buttons keep their click
+  regions no matter what throws later in the frame.
+- **Nil-call hardening in the header and footer.** `PZ.getMeasuredFPS`,
+  `PZ.getMeasuredFrameTime`, `PZ.availableCount` and `PZ.adaptiveStatusText`
+  are now existence-checked *and* wrapped in `pcall`; a missing/throwing helper
+  degrades to `--` / `0` / an empty status line instead of killing the frame.
+- `PZ.version` and `mod.info` bumped to 1.2.4.
+
 ## 1.2.3
 
 ### Fixed
