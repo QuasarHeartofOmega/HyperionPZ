@@ -86,8 +86,7 @@ Events.OnGameStart.Add(function()
     end
 end)
 
-Events.OnGameStart.Add(function()
-end)
+
 
 Events.OnTick.Add(function()
     if PZ.adaptiveTick then PZ.adaptiveTick() end
