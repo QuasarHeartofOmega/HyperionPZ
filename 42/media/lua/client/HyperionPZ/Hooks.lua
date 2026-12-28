@@ -66,7 +66,6 @@ Events.OnGameBoot.Add(function()
     -- v1.3.0: sync internal performance settings to their runtime state objects
     if PZ.cfg and PZ.cfg.internal then
         for id, v in pairs(PZ.cfg.internal) do
-            if id == "smartGC" then PZ.gcState.enabled = (v == 1) end
             if id == "entityCulling" then PZ.cullingState.enabled = (v == 1) end
             if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(v) or 40 end
             if id == "uiThrottle" then PZ.uiThrottleEnabled = (v == 1) end
@@ -92,8 +91,6 @@ end)
 
 Events.OnTick.Add(function()
     if PZ.adaptiveTick then PZ.adaptiveTick() end
-    -- v1.3.0: smart garbage collection (timer-gated internally)
-    if PZ.smartGC then pcall(PZ.smartGC) end
     -- v1.3.0: experimental entity culling (timer-gated, pcall-protected internally)
     if PZ.entityCullingTick then pcall(PZ.entityCullingTick) end
     -- v1.3.0: preemptive zone/weather scaling (once per second, not every tick)

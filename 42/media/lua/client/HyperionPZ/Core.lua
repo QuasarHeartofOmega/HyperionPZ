@@ -135,8 +135,6 @@ PZ.settings = {
       labels = { "off", "100%", "125%", "150%", "175%", "200%" } },
 
     -- v1.3.0: internal performance features (src = "internal" -- stored in cfg, not engine)
-    { id = "smartGC", group = "performance", kind = "bool", src = "internal",
-      get = "getInternal", set = "setInternal" },
     { id = "entityCulling", group = "performance", kind = "bool", src = "internal", experimental = true,
       get = "getInternal", set = "setInternal" },
     { id = "uiThrottle", group = "performance", kind = "bool", src = "internal",
@@ -164,8 +162,7 @@ PZ.presets = {
         compression = 1, texture2x = 0, maxTex = 256, maxVehTex = 256,
         mipmaps = 1, simpleClothing = 2, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 3,
-        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0,
-        smartGC = 1, entityCulling = 1, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 1, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
     },
     perf = {
         lightingFps = 10, lightingQuality = 2, skybox = SKY_STATIC, reflections = 0, fogQuality = 1,
@@ -176,8 +173,7 @@ PZ.presets = {
         compression = 1, texture2x = 0, maxTex = 256, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 3,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0,
-        smartGC = 1, entityCulling = 1, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 1, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
     },
     balance = {
         lightingFps = 15, lightingQuality = 1, skybox = SKY_MEDIUM, reflections = 0, fogQuality = 1,
@@ -188,8 +184,7 @@ PZ.presets = {
         compression = 1, texture2x = 0, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 0,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0,
-        smartGC = 1, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
     },
     quality = {
         lightingFps = 20, lightingQuality = 0, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -200,8 +195,7 @@ PZ.presets = {
         compression = 1, texture2x = 1, maxTex = 1024, maxVehTex = 1024,
         mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 0,
-        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0,
-        smartGC = 1, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
     },
     ultraquality = {
         lightingFps = 30, lightingQuality = 0, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -212,8 +206,7 @@ PZ.presets = {
         compression = 1, texture2x = 1, maxTex = 2048, maxVehTex = 2048,
         mipmaps = 1, simpleClothing = 0, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 0,
-        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0,
-        smartGC = 1, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
     },
 }
 
@@ -222,7 +215,6 @@ PZ.pendingRestart = {}
 
 -- Internal state for performance features (persisted as cfg.internal.*)
 PZ.internalDefaults = {
-    smartGC = 1,
     entityCulling = 0,
     uiThrottle = 1,
     preemptiveScaling = 0,
@@ -244,7 +236,6 @@ function PZ:setInternal(id, value)
     PZ._optsDirty = true
     PZ.saveConfig()
     -- Sync runtime state
-    if id == "smartGC" then PZ.gcState.enabled = (value == 1) end
     if id == "entityCulling" then PZ.cullingState.enabled = (value == 1); PZ.cullingState._disabled = false end
     if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(value) or 40 end
     if id == "uiThrottle" then PZ.uiThrottleEnabled = (value == 1) end
@@ -857,108 +848,6 @@ function PZ.t(key)
     end
     _textCache[key] = result
     return result
-end
-
--- ========================================================================
--- v1.3.0: SMART GARBAGE COLLECTOR (Solution 1)
--- ========================================================================
--- Collects Lua garbage only during "safe" moments: game is paused, inventory/
--- menus are open, or the player has been idle (speed == 0) for >= 2 seconds.
--- Runs on a tick timer (every ~3 seconds) to avoid overhead from OnTick spam.
-PZ.gcState = {
-    enabled = true,
-    idleSince = nil,        -- timestamp when speed first hit 0
-    lastRun = 0,            -- last time GC ran (seconds)
-    runInterval = 10,       -- seconds between GC attempts
-    stepBudget = 100,       -- collectgarbage("step", N) budget
-    idleThreshold = 5,      -- seconds of zero-speed before we consider idle
-}
-
-local function isInventoryOpen()
-    if type(getPlayerInv) ~= "function" then return false end
-    local ok, inv = pcall(getPlayerInv)
-    if not ok or inv == nil then return false end
-    local m = inv.isVisible
-    if m == nil then return false end
-    local ok2, v = pcall(m, inv)
-    return ok2 and v == true
-end
-
-local function isAnyMenuOpen()
-    -- Check if any HyperionPZ window or main pause menu is showing
-    if PZ.ui and PZ.ui:getIsVisible() then return true end
-    if type(getCore) == "function" then
-        local ok, core = pcall(getCore)
-        if ok and core then
-            local m = core.isGuiManagerVisible
-            if m ~= nil then
-                local ok2, v = pcall(m, core)
-                if ok2 and v == true then return true end
-            end
-        end
-    end
-    return false
-end
-
-local function safe_getPlayer()
-    if type(getPlayer) ~= "function" then return nil end
-    local ok, p = pcall(getPlayer)
-    if ok and p ~= nil then return p end
-    return nil
-end
-
-function PZ.smartGC()
-    if not PZ.gcState.enabled then return end
-    if type(collectgarbage) ~= "function" then return end
-
-    local now = os.time()
-    if now - PZ.gcState.lastRun < PZ.gcState.runInterval then return end
-
-    local core = coreObj()
-    if core == nil then return end
-
-    -- Condition 1: Game is paused
-    local paused = false
-    local m = core.isPaused
-    if m ~= nil then
-        local ok, v = pcall(m, core)
-        if ok then paused = (v == true) end
-    end
-
-    -- Condition 2: Inventory or menu is open
-    local menuOpen = isInventoryOpen() or isAnyMenuOpen()
-
-    -- Condition 3: Player idle (speed == 0) for >= idleThreshold seconds
-    local idleOk = false
-    local player = safe_getPlayer()
-    if player then
-        local speed = 0
-        local sm = player.getSpeed
-        if sm ~= nil then
-            local ok, v = pcall(sm, player)
-            if ok and type(v) == "number" then speed = v end
-        end
-        if speed == 0 then
-            if PZ.gcState.idleSince == nil then
-                PZ.gcState.idleSince = now
-            elseif now - PZ.gcState.idleSince >= PZ.gcState.idleThreshold then
-                idleOk = true
-            end
-        else
-            PZ.gcState.idleSince = nil
-        end
-    end
-
-    if paused or menuOpen or idleOk then
-        PZ.gcState.lastRun = now
-        -- Use "step" for incremental collection during menu/inventory (less jarring)
-        -- and full "collect" when the game is paused (user won't notice)
-        if paused then
-            pcall(collectgarbage, "collect")
-        else
-            pcall(collectgarbage, "step", PZ.gcState.stepBudget)
-        end
-    end
 end
 
 -- ========================================================================

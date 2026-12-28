@@ -316,7 +316,7 @@ function List:render()
 end
 
 function List:onMouseWheel(del)
-    self.scroll = self.scroll - del * 48
+    self.scroll = self.scroll + del * 48
     if self.scroll < 0 then self.scroll = 0 end
     if self.scroll > self:maxScroll() then self.scroll = self:maxScroll() end
     return true
