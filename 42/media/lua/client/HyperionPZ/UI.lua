@@ -799,8 +799,13 @@ function PZ.openUI()
     -- UI is built only after the config is loaded and settingsById is filled
     PZ.ensureLoaded()
     PZ.snapshotOriginals()
-    local sw = getCore():getScreenWidth()
-    local sh = getCore():getScreenHeight()
+    local core = coreObj()
+    if core == nil then
+        print("[HyperionPZ] Core not available - cannot open UI")
+        return
+    end
+    local sw = callOr(core.getScreenWidth, core) or 1920
+    local sh = callOr(core.getScreenHeight, core) or 1080
     local w, h = 860, 620
     if w > sw - 20 then w = sw - 20 end
     if h > sh - 20 then h = sh - 20 end
