@@ -31,16 +31,16 @@ function H.finish()
 end
 
 H.store = {
-    lightingFps = 15, lightingQuality = 1, skybox = 1, reflections = true, fogQuality = 0,
+    lightingFps = 15, skybox = 1, reflections = true, fogQuality = 0,
     corpseShadows = true, bloodDecals = 10, noLightning = false,
-    waterQuality = 0, puddles = 0, puddlesQuality = 0, precipitation = 0,
+    waterQuality = 0, puddles = 0, puddlesQuality = 0, precipitation = 1,
     windEffects = true, doorEffects = true, containerOutline = true, items3d = true,
     tieredUpdates = true, ragdolls = 20, physicsHit = true,
-    compression = true, texture2x = true, maxTex = 256, maxVehTex = 512,
-    mipmaps = true, simpleClothing = 0, simpleWeapon = false, highResPlacedItems = true,
-    searchModeEffect = 0,
+    compression = true, maxTex = 1, maxVehTex = 2,
+    mipmaps = true, simpleClothing = 1, simpleWeapon = false, highResPlacedItems = true,
+    searchModeEffect = 1,
     uiFbo = true, uiFps = 20, fpsCap = 60, uncapped = false, vsync = false,
-    zoom1x = "50;75;125;150;175;200", zoom2x = "225;200;175;150;125;75;50",
+    zoom2x = "50;75;125;150;175;200",
 }
 H.core = { saved = 0, language = "Russian" }
 H.perf = {}
@@ -51,17 +51,13 @@ function core:getScreenHeight() return 1080 end
 function core:getOptionLanguageName() return self.language end
 function core:getKey(name) if name == "HyperionPZ" then return 66 end return 0 end
 function core:saveOptions() self.saved = self.saved + 1 end
-function core:getOptionZoomLevels1x() return store.zoom1x end
 function core:getOptionZoomLevels2x() return store.zoom2x end
-function core:setOptionZoomLevels1x(s) store.zoom1x = s end
 function core:setOptionZoomLevels2x(s) store.zoom2x = s end
 function core:zoomLevelsChanged() self.zoomChanged = (self.zoomChanged or 0) + 1 end
 function getCore() return core end
 function getPerformance() return perf end
 function perf:getFramerate() return store.fpsCap end
 function perf:setFramerate(v) store.fpsCap = v end
-function perf:getLightingQuality() return store.lightingQuality end
-function perf:setLightingQuality(v) store.lightingQuality = v end
 
 assert(loadfile("42/media/lua/shared/Translate/RU/IG_UI_RU.txt"))()
 assert(loadfile("42/media/lua/shared/Translate/EN/IG_UI_EN.txt"))()
@@ -124,7 +120,7 @@ local realRequire = require
 function require(name) -- luacheck: ignore 121
     if name == "zombie/core/Core" or name == "zombie.core.Core" then
         return {
-            iPerfSkybox_Static = 0, iPerfSkybox_Medium = 1, iPerfSkybox_High = 2,
+            iPerfSkybox_Static = 2, iPerfSkybox_Medium = 1, iPerfSkybox_High = 0,
             iPerfPuddles_All = 0, iPerfPuddles_GroundWithRuts = 1,
             iPerfPuddles_GroundOnly = 2, iPerfPuddles_None = 3,
         }

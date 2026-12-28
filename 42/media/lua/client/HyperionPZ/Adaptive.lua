@@ -48,7 +48,7 @@ local PREEMPTIVE_CONFIG = {
         reflections = 0,
         corpseShadows = 0,
         windEffects = 0,
-        precipitation = 2,   -- never (during storm)
+        precipitation = 3,   -- never (during storm)
     },
     -- Hysteresis: stay downgraded for N seconds after leaving heavy zone
     COOLDOWN_SECONDS = 15,
@@ -212,7 +212,7 @@ local MANAGED = {
 -- targeted actions: applied only while their specific reason is active
 local TARGETED = {
     r_storm = { id = "noLightning",   cheap = 1, cost = function(v) return -v end },
-    r_rain  = { id = "precipitation", cheap = 1, cost = function(v) return -v end },
+    r_rain  = { id = "precipitation", cheap = 2, cost = function(v) return -v end },
 }
 
 local state = {

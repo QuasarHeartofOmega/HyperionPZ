@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1
+
+### Fixed
+- **Build 42.23 compatibility.** `lightingFps`/`fogQuality`/`waterQuality`/`puddlesQuality`/`uncapped` now call the PerformanceSettings accessors (`getLightingFPS`, `getFogQuality`, `getWaterQuality`, `getPuddlesQuality`, `isFramerateUncapped`); zoom is written through `zoomLevels2x`.
+- **1-based value ranges.** `maxTex`/`maxVehTex` are tiers 1..4 (256..2048 px), `ragdolls` is 5..60, `precipitation`/`simpleClothing`/`searchModeEffect` are 1-based.
+- **Removed dead B41 options** `lightingQuality` and `texture2x`.
+- **Read-back validation.** `setValue` re-reads the option, so values the engine silently drops no longer report false success.
+
 ## 1.4.0
 
 ### Fixed

@@ -71,10 +71,10 @@ PZ.adaptiveReset()
 PZ.applyPreset("balance")
 PZ.adaptiveEngage({ "r_storm", "r_rain" })
 check(store.noLightning == true, "storm targets lightning flashes")
-check(store.precipitation == 1, "rain targets precipitation rendering")
-check(state.saved.noLightning == 0 and state.saved.precipitation == 0, "targeted originals saved")
+check(store.precipitation == 2, "rain targets precipitation rendering")
+check(state.saved.noLightning == 0 and state.saved.precipitation == 1, "targeted originals saved")
 PZ.adaptiveDisengage()
-check(store.noLightning == false and store.precipitation == 0, "targeted values restored")
+check(store.noLightning == false and store.precipitation == 1, "targeted values restored")
 
 -- never raises above user's value
 PZ.adaptiveReset()

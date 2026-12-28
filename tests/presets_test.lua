@@ -5,7 +5,7 @@ local check, PZ = H.check, H.PZ
 -- settings structure
 local groups = {}
 for _, g in ipairs(PZ.groups) do groups[g] = true end
-check(#PZ.settings == 38, "38 settings")
+check(#PZ.settings == 36, "36 settings")
 for _, def in ipairs(PZ.settings) do
     check(groups[def.group] == true, "valid group for " .. def.id)
     check(PZ.settingsById[def.id] == def, "settingsById has " .. def.id)
@@ -126,6 +126,6 @@ check(not hasNonAscii(readFile("42/media/lua/shared/Translate/EN/IG_UI_EN.txt"))
 
 -- diff helper
 check(type(PZ.presetDiff("ultraperf")) == "table", "presetDiff returns table")
-check(PZ.availableCount() == 38, "availableCount 38")
+check(PZ.availableCount() == 36, "availableCount 36")
 
 H.finish()

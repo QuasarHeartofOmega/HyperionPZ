@@ -4,7 +4,7 @@
 local H = dofile("tests/harness.lua")
 local check, PZ, store = H.check, H.PZ, H.store
 
-check(PZ.version == "1.4.0", "PZ.version bumped to 1.4.0")
+check(PZ.version == "1.4.1", "PZ.version bumped to 1.4.1")
 
 -- ------------------------------------------------ accessor fallback + logs
 -- A nil accessor object must fall back to the other confirmed engine object
@@ -16,14 +16,14 @@ local savedGetCore = getCore
 
 PZ._resetAccessorCaches()
 getPerformance = nil
-H.core.getLightingQuality = function(self) return 7 end
-check(PZ.getValue(PZ.settingsById.lightingQuality) == 7,
-    "lightingQuality falls back to getCore() when getPerformance() unavailable")
-H.core.getLightingQuality = nil
-check(PZ.getValue(PZ.settingsById.lightingQuality) == nil,
-    "lightingQuality: fallback object without member -> nil, logged not silent")
-check(PZ.setValue(PZ.settingsById.lightingQuality, 2) == false,
-    "lightingQuality: setValue refuses without setter, no silent Java call")
+H.core.getFogQuality = function(self) return 1 end
+check(PZ.getValue(PZ.settingsById.fogQuality) == 1,
+    "fogQuality falls back to getCore() when getPerformance() unavailable")
+H.core.getFogQuality = nil
+check(PZ.getValue(PZ.settingsById.fogQuality) == nil,
+    "fogQuality: fallback object without member -> nil, logged not silent")
+check(PZ.setValue(PZ.settingsById.fogQuality, 2) == false,
+    "fogQuality: setValue refuses without setter, no silent Java call")
 getPerformance = savedGetPerformance
 
 PZ._resetAccessorCaches()
@@ -45,38 +45,43 @@ local rawTex = nil
 H.core.getOptionMaxTextureSize = function(self) return rawTex end
 H.core.setOptionMaxTextureSize = function(self, v) rawTex = v end
 local def = PZ.settingsById.maxTex
-rawTex = 2
-check(PZ.getValue(def) == 1024, "maxTex index 2 -> 1024 px")
+rawTex = 1
+check(PZ.getValue(def) == 256, "maxTex tier 1 -> 256 px")
+rawTex = 3
+check(PZ.getValue(def) == 1024, "maxTex tier 3 -> 1024 px")
+rawTex = 4
+check(PZ.getValue(def) == 2048, "maxTex tier 4 -> 2048 px")
 rawTex = 0
-check(PZ.getValue(def) == 256, "maxTex index 0 -> 256 px")
+check(PZ.getValue(def) == nil, "maxTex legacy tier 0 rejected")
 rawTex = 2048
-check(PZ.getValue(def) == 2048, "maxTex pixel value passes through")
+check(PZ.getValue(def) == nil, "maxTex raw pixel value rejected (B42.23 stores tiers)")
 rawTex = "3"
-check(PZ.getValue(def) == 2048, "maxTex numeric string coerced (hard type check)")
-check(PZ.setValue(def, 512) == true and rawTex == 1, "maxTex 512 px -> index 1")
-check(PZ.setValue(def, 4096) == true and rawTex == 4, "maxTex 4096 px -> index 4")
-check(PZ.setValue(def, "1024") == true and rawTex == 2, "maxTex string pixels coerced")
-check(PZ.setValue(def, 3) == true and rawTex == 3, "maxTex index passthrough")
+check(PZ.getValue(def) == 1024, "maxTex numeric string coerced (hard type check)")
+check(PZ.setValue(def, 512) == true and rawTex == 2, "maxTex 512 px -> tier 2")
+check(PZ.setValue(def, 2048) == true and rawTex == 4, "maxTex 2048 px -> tier 4")
+check(PZ.setValue(def, "1024") == true and rawTex == 3, "maxTex string pixels coerced")
+check(PZ.setValue(def, 3) == false, "maxTex raw tier no longer accepted")
 check(PZ.setValue(def, "abc") == false, "maxTex non-numeric refused")
 check(PZ.setValue(def, 100) == false, "maxTex out-of-range value refused")
+check(PZ.setValue(def, 4096) == false, "maxTex above-top value refused")
 
-local rawVeh = 0
+local rawVeh = 1
 H.core.getOptionMaxVehicleTextureSize = function(self) return rawVeh end
 H.core.setOptionMaxVehicleTextureSize = function(self, v) rawVeh = v end
-check(PZ.getValue(PZ.settingsById.maxVehTex) == 256, "maxVehTex index 0 -> 256 px")
-check(PZ.setValue(PZ.settingsById.maxVehTex, 2048) == true and rawVeh == 3,
-    "maxVehTex 2048 px -> index 3")
+check(PZ.getValue(PZ.settingsById.maxVehTex) == 256, "maxVehTex tier 1 -> 256 px")
+check(PZ.setValue(PZ.settingsById.maxVehTex, 2048) == true and rawVeh == 4,
+    "maxVehTex 2048 px -> tier 4")
 
 -- ------------------------------------------------------------- routing
--- ragdolls live on Core, lightingQuality on PerformanceSettings.
+-- ragdolls live on Core, fogQuality on PerformanceSettings.
 check(H.core.getMaxActiveRagdolls ~= nil and H.perf.getMaxActiveRagdolls == nil,
     "ragdolls accessors exist on Core only")
-check(H.perf.getLightingQuality ~= nil and H.core.getLightingQuality == nil,
-    "lightingQuality accessors exist on PerformanceSettings only")
+check(H.perf.getFogQuality ~= nil and H.core.getFogQuality == nil,
+    "fogQuality accessors exist on PerformanceSettings only")
 check(PZ.setValue(PZ.settingsById.ragdolls, 10) == true and store.ragdolls == 10,
     "ragdolls applied through getCore()")
-check(PZ.setValue(PZ.settingsById.lightingQuality, 2) == true and store.lightingQuality == 2,
-    "lightingQuality applied through getPerformance()")
+check(PZ.setValue(PZ.settingsById.fogQuality, 2) == true and store.fogQuality == 2,
+    "fogQuality applied through getPerformance()")
 
 -- ------------------------------------------------- zero-stutter pooling
 PZ.ensureLoaded()

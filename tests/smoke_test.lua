@@ -6,21 +6,20 @@ PZ.ensureLoaded()
 check(PZ.getLang() == "ru", "language auto-detected as ru")
 check(PZ.t("preset_ultraperf") == "Ультра-производительность", "RU strings resolve via getText")
 check(#keyBinding == 1 and keyBinding[1].key == 66, "F8 keybinding registered once")
-check(#PZ.settings == 38, "38 settings defined")
-check(PZ.availableCount() == 38, "all 38 settings available via pcall probe")
+check(#PZ.settings == 36, "36 settings defined")
+check(PZ.availableCount() == 36, "all 36 settings available via pcall probe")
 
 -- preset apply
 local applied, restart = PZ.applyPreset("ultraperf")
-check(applied == 38, "all 38 settings applied (" .. tostring(applied) .. ")")
+check(applied == 36, "all 36 settings applied (" .. tostring(applied) .. ")")
 check(store.lightingFps == 5, "ultraperf lightingFps=5")
-check(store.lightingQuality == 3, "ultraperf lightingQuality lowest (perf API)")
-check(store.skybox == 0, "ultraperf static sky")
+check(store.skybox == 2, "ultraperf static sky (B42.23 enum)")
 check(store.puddles == 3, "ultraperf puddles none")
-check(store.ragdolls == 0, "ultraperf ragdolls 0")
+check(store.ragdolls == 5, "ultraperf ragdolls 5")
 check(store.vsync == false, "ultraperf vsync off (bool)")
 check(store.fpsCap == 60, "ultraperf fpsCap via PerformanceSettings")
-check(store.texture2x == false and restart == true, "restart flag for texture2x")
-check(PZ.pendingRestart.texture2x == true, "pendingRestart tracked")
+check(restart == true, "restart flag raised by restart-only texture options")
+check(PZ.pendingRestart.maxVehTex == true, "pendingRestart tracked")
 check(PZ.cfg.orig.lightingFps == 15, "originals snapshot before apply")
 check(H.core.saved > 0, "saveOptions called")
 
@@ -43,12 +42,12 @@ check(PZ.valueLabel(PZ.settingsById.bloodDecals, 2) == "20%", "blood percent lab
 check(PZ.valueLabel(PZ.settingsById.puddles, 3) == "Нет", "puddles none label RU")
 
 -- zoom limiter
-local origZoom = store.zoom1x
+local origZoom = store.zoom2x
 PZ.setCustom("zoomLimit", 150)
-check(not string.find(store.zoom1x, "175") and not string.find(store.zoom1x, "200"), "far zoom steps removed")
+check(not string.find(store.zoom2x, "175") and not string.find(store.zoom2x, "200"), "far zoom steps removed")
 check(PZ.getZoomLimit() == 150, "zoom limit readable")
 PZ.setCustom("zoomLimit", 0)
-check(store.zoom1x == origZoom, "zoom limit off restores original steps")
+check(store.zoom2x == origZoom, "zoom limit off restores original steps")
 
 -- persistence roundtrip
 PZ.saveConfig(true)
@@ -60,7 +59,7 @@ check(PZ.cfg.autoApply == true, "autoApply persisted")
 
 -- restore
 PZ.restoreOriginals()
-check(store.lightingFps == 15 and store.vsync == false and store.texture2x == true, "restore returns originals")
+check(store.lightingFps == 15 and store.vsync == false and store.maxVehTex == 2, "restore returns originals")
 
 -- auto-apply path
 PZ.applyPreset("balance")
@@ -154,7 +153,7 @@ check(PZ.available(PZ.settingsById.ragdolls) == false, "missing getter detected 
 check(PZ.getValue(PZ.settingsById.ragdolls) == nil, "getValue safe on missing option")
 check(PZ.setValue(PZ.settingsById.ragdolls, 10) == false, "setValue safe on missing option")
 local n2 = PZ.applyPreset("perf")
-check(n2 == 37, "preset skips unavailable option")
+check(n2 == 35, "preset skips unavailable option")
 check(H.caught == caughtBefore, "no nil method invoked (Kahlua console-spam guard)")
 H.core.getMaxActiveRagdolls = savedGetter
 H.core.setMaxActiveRagdolls = savedSetter
