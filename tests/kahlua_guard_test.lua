@@ -14,7 +14,7 @@ check(rawget(_G, "getFileReader") == nil and rawget(_G, "getFileWriter") == nil,
 check(type(getModStorage) == "function", "Build 42 getModStorage() is available")
 PZ.ensureLoaded()
 PZ.setCustom("waterQuality", 2)
-PZ.saveConfig()
+PZ.saveConfig(true)
 PZ.cfg = nil
 PZ.ensureLoaded()
 check(PZ.cfg.custom.waterQuality == 2, "config roundtrip via getModStorage only")

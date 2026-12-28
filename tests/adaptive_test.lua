@@ -128,6 +128,7 @@ PZ.adaptiveEvaluate(true, 2000)
 PZ.adaptiveEvaluate(true, 2001)
 check(state.engaged == true and PZ.cfg.adaptiveSaved.lightingFps == 15, "engaged + persisted")
 -- simulate game restart: config reloaded from ini, state fresh
+PZ.saveConfig(true)
 PZ.cfg = nil
 state.engaged = false
 state.saved = {}

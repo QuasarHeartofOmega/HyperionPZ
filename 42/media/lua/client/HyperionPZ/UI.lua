@@ -774,14 +774,14 @@ function UI:clickRegion(x, y, dir)
     elseif r.kind == "auto" then
         PZ.ensureLoaded()
         PZ.cfg.autoApply = not PZ.cfg.autoApply
-        PZ._optsDirty = true
+        PZ._cfgDirty = true
         PZ.saveConfig()
         self:setStatus(PZ.t("saved"))
     elseif r.kind == "adaptive" then
         PZ.ensureLoaded()
         PZ.cfg.adaptive = not PZ.cfg.adaptive
         if not PZ.cfg.adaptive then PZ.adaptiveReset() end
-        PZ._optsDirty = true
+        PZ._cfgDirty = true
         PZ.saveConfig()
         self:refreshVals()
         self:setStatus(PZ.t("saved"))

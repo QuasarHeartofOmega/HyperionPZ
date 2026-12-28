@@ -6,12 +6,12 @@ PZ.ensureLoaded()
 check(PZ.getLang() == "ru", "language auto-detected as ru")
 check(PZ.t("preset_ultraperf") == "Ультра-производительность", "RU strings resolve via getText")
 check(#keyBinding == 1 and keyBinding[1].key == 66, "F8 keybinding registered once")
-check(#PZ.settings == 39, "39 settings defined")
-check(PZ.availableCount() == 39, "all 39 settings available via pcall probe")
+check(#PZ.settings == 38, "38 settings defined")
+check(PZ.availableCount() == 38, "all 38 settings available via pcall probe")
 
 -- preset apply
 local applied, restart = PZ.applyPreset("ultraperf")
-check(applied == 39, "all 39 settings applied (" .. tostring(applied) .. ")")
+check(applied == 38, "all 38 settings applied (" .. tostring(applied) .. ")")
 check(store.lightingFps == 5, "ultraperf lightingFps=5")
 check(store.lightingQuality == 3, "ultraperf lightingQuality lowest (perf API)")
 check(store.skybox == 0, "ultraperf static sky")
@@ -51,7 +51,7 @@ PZ.setCustom("zoomLimit", 0)
 check(store.zoom1x == origZoom, "zoom limit off restores original steps")
 
 -- persistence roundtrip
-PZ.saveConfig()
+PZ.saveConfig(true)
 PZ.cfg = nil
 PZ.ensureLoaded()
 check(PZ.cfg.custom.lightingFps == 15, "custom persisted")
@@ -117,9 +117,9 @@ if resetR then
 end
 
 -- scroll
-ui.list:onMouseWheel(-5)
+ui.list:onMouseWheel(5)
 check(ui.list.scroll > 0, "mouse wheel scrolls")
-ui.list:onMouseWheel(100)
+ui.list:onMouseWheel(-100)
 check(ui.list.scroll == 0, "scroll clamped at top")
 
 -- toggle + hotkey
@@ -154,7 +154,7 @@ check(PZ.available(PZ.settingsById.ragdolls) == false, "missing getter detected 
 check(PZ.getValue(PZ.settingsById.ragdolls) == nil, "getValue safe on missing option")
 check(PZ.setValue(PZ.settingsById.ragdolls, 10) == false, "setValue safe on missing option")
 local n2 = PZ.applyPreset("perf")
-check(n2 == 38, "preset skips unavailable option")
+check(n2 == 37, "preset skips unavailable option")
 check(H.caught == caughtBefore, "no nil method invoked (Kahlua console-spam guard)")
 H.core.getMaxActiveRagdolls = savedGetter
 H.core.setMaxActiveRagdolls = savedSetter

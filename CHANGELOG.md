@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.3.3
+
+### Fixed
+- **F8 / main-menu button did not open the UI** (regression from 45448c4):
+  `coreObj()` is file-local to Core.lua and was nil in UI.lua. Added a
+  Kahlua-safe local helper in UI.lua (commit 93a12c0b).
+- **Settings could silently fail to persist.** `saveOptions()` and
+  `saveConfig()` shared one dirty flag and one 15 s timer, so engine flushes
+  starved config writes and the last preset/custom/adaptiveSaved changes were
+  lost on exit. Flags and timers are now separate (`_optsDirty`/`_cfgDirty`,
+  `_lastOptFlush`/`_lastCfgFlush`); a periodic `OnTick` flush and a forced flush
+  on return to the main menu guarantee eventual persistence. `saveConfig(true)`
+  / `saveOptions(true)` force an immediate write.
+- `adaptiveTick` is now pcall-guarded in `OnTick` like the other tick handlers.
+- FPS meter uses the wall clock (`os.time`) instead of `os.clock` (CPU time in
+  standard Lua; Kahlua semantics undocumented).
+
+### Changed
+- Tests updated: 38 settings (Smart GC removed), inverted scroll direction,
+  debounce-aware persistence checks; new `tests/persistence_test.lua` regression
+  suite for the save-starvation bug and unknown-id filtering.
+- Removed dead Smart GC strings and duplicate RU keys (Strings.lua, Translate).
+- `ensureLoaded()` drops unknown setting ids from old configs.
+- `.luacheckrc`: added `getSoundManager`.
+- CI restored: GitHub Actions runs all Lua test suites on every push/PR.
+- `PZ.version` and `mod.info` bumped to 1.3.3; settings count corrected to 38.
+
 ## 1.3.2
 
 ### Fixed
@@ -21,8 +48,7 @@
   Values are now mapped both ways (256 * 2^index).
 - **Remaining 2-3 s hitches.** Entity culling batch reduced 20 -> 8 zombies and
   interval 2 -> 3 s; sound emitter positions are snapshotted once per tick
-  instead of re-scanned per zombie. Smart GC interval 3 -> 10 s, idle threshold
-  2 -> 5 s.
+  instead of re-scanned per zombie. Smart GC removed entirely.
 - `PZ.version` and `mod.info` bumped to 1.3.2.
 
 ## 1.3.1

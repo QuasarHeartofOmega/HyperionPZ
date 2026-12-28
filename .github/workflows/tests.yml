@@ -1,0 +1,28 @@
+name: tests
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+jobs:
+  lua-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Run test suites (Kahlua ~= Lua 5.1)
+        run: |
+          lua5.1 tests/smoke_test.lua
+          lua5.1 tests/kahlua_guard_test.lua
+          lua5.1 tests/presets_test.lua
+          lua5.1 tests/adaptive_test.lua
+          lua5.1 tests/persistence_test.lua
+  luacheck:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install luacheck
+        run: sudo apt-get update && sudo apt-get install -y lua-check
+      - name: Lint
+        run: luacheck 42/media/lua/client/HyperionPZ tests

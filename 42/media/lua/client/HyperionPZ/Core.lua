@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.3.2"
+PZ.version = "1.3.3"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -237,7 +237,7 @@ function PZ:setInternal(id, value)
     PZ.ensureLoaded()
     if not PZ.cfg.internal then PZ.cfg.internal = {} end
     PZ.cfg.internal[id] = value
-    PZ._optsDirty = true
+    PZ._cfgDirty = true
     PZ.saveConfig()
     -- Sync runtime state
     if id == "entityCulling" then PZ.cullingState.enabled = (value == 1); PZ.cullingState._disabled = false end
@@ -493,24 +493,32 @@ function PZ.setValue(def, value)
     return ok
 end
 
-PZ._optsDirty = false
-PZ._lastFlushTime = 0
+PZ._optsDirty = false      -- engine options pending saveOptions()
+PZ._cfgDirty = false       -- HyperionPZ.ini pending saveConfig()
+PZ._lastOptFlush = 0
+PZ._lastCfgFlush = 0
+local FLUSH_INTERVAL = 15  -- seconds; separate timers so engine flushes cannot starve config writes
 
-function PZ.saveOptions()
+function PZ.saveOptions(force)
     if not PZ._optsDirty then return end
     local now = os.time()
-    if PZ._lastFlushTime and (now - PZ._lastFlushTime) < 15 then
-        return -- откладываем синхронную запись на HDD
-    end
-    PZ._lastFlushTime = now
+    if not force and (now - PZ._lastOptFlush) < FLUSH_INTERVAL then return end
     local core = coreObj()
     if core == nil then return end
     local m = core.saveOptions
     if m == nil then m = core.SaveOptions end
-    if m ~= nil then 
+    if m ~= nil then
         pcall(m, core)
         PZ._optsDirty = false
+        PZ._lastOptFlush = now
     end
+end
+
+-- Eventual-persistence guarantee: called from OnTick (1 s gate) and forced on
+-- return to the main menu. Engine flushes can no longer starve config writes.
+function PZ.flushDirty(force)
+    if PZ._cfgDirty then PZ.saveConfig(force) end
+    if PZ._optsDirty then PZ.saveOptions(force) end
 end
 
 -- ---- config file I/O (Build 42 ModStorage ONLY) ----
@@ -588,13 +596,17 @@ function PZ.ensureLoaded()
             elseif k == "zoomOrig2x" then
                 PZ.cfg.zoomOrig2x = v
             elseif string.find(k, "^custom%.") then
-                PZ.cfg.custom[string.sub(k, 8)] = tonumber(v)
+                local id = string.sub(k, 8)
+                if PZ.settingsById[id] then PZ.cfg.custom[id] = tonumber(v) end
             elseif string.find(k, "^orig%.") then
-                PZ.cfg.orig[string.sub(k, 6)] = tonumber(v)
+                local id = string.sub(k, 6)
+                if PZ.settingsById[id] then PZ.cfg.orig[id] = tonumber(v) end
             elseif string.find(k, "^adaptiveSaved%.") then
-                PZ.cfg.adaptiveSaved[string.sub(k, 15)] = tonumber(v)
+                local id = string.sub(k, 15)
+                if PZ.settingsById[id] then PZ.cfg.adaptiveSaved[id] = tonumber(v) end
             elseif string.find(k, "^internal%.") then
-                PZ.cfg.internal[string.sub(k, 9)] = tonumber(v)
+                local id = string.sub(k, 9)
+                if PZ.internalDefaults[id] ~= nil then PZ.cfg.internal[id] = tonumber(v) end
             end
         end
         line = reader:readLine()
@@ -602,13 +614,12 @@ function PZ.ensureLoaded()
     if reader.close ~= nil then pcall(reader.close, reader) end
 end
 
-function PZ.saveConfig()
-    if not PZ._optsDirty then return end
+function PZ.saveConfig(force)
+    if not PZ._cfgDirty then return end
     local now = os.time()
-    if PZ._lastFlushTime and (now - PZ._lastFlushTime) < 15 then
-        return -- откладываем синхронную запись на HDD
+    if not force and (now - PZ._lastCfgFlush) < FLUSH_INTERVAL then
+        return -- debounce; the OnTick flush guarantees an eventual write
     end
-    PZ._lastFlushTime = now
     if not PZ.cfg then return end
     local writer = PZ.configWriter(false)
     if not writer or writer.write == nil then
@@ -640,6 +651,8 @@ function PZ.saveConfig()
     end
     if writer.close ~= nil then pcall(writer.close, writer) end
     PZ._optsDirty = false
+    PZ._cfgDirty = false
+    PZ._lastCfgFlush = now
 end
 
 function PZ.snapshotOriginals()
@@ -659,7 +672,7 @@ function PZ.snapshotOriginals()
         PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = s1, s2
         changed = true
     end
-    if changed then PZ._optsDirty = true PZ.saveConfig() end
+    if changed then PZ._cfgDirty = true PZ.saveConfig() end
 end
 
 local function applyValueTable(tbl)
@@ -690,7 +703,7 @@ function PZ.applyPreset(name)
     local applied, restartNeeded = applyValueTable(preset)
     PZ.cfg.preset = name
     PZ.cfg.custom = {}
-    PZ._optsDirty = true
+    PZ._cfgDirty = true
     PZ.saveConfig()
     return applied, restartNeeded
 end
@@ -705,7 +718,7 @@ function PZ.setCustom(id, value)
         PZ.saveOptions()
         PZ.cfg.preset = nil
         PZ.cfg.custom[id] = value
-        PZ._optsDirty = true
+        PZ._cfgDirty = true
         PZ.saveConfig()
         if def.restart and old ~= value then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, value)
@@ -727,7 +740,7 @@ function PZ.resetSetting(id)
         if PZ.cfg.preset and PZ.presets[PZ.cfg.preset] and PZ.presets[PZ.cfg.preset][id] ~= orig then
             PZ.cfg.preset = nil
         end
-        PZ._optsDirty = true
+        PZ._cfgDirty = true
         PZ.saveConfig()
         if def.restart and old ~= orig then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, orig)
@@ -742,7 +755,7 @@ function PZ.restoreOriginals()
     local applied = applyValueTable(PZ.cfg.orig)
     PZ.cfg.preset = nil
     PZ.cfg.custom = {}
-    PZ._optsDirty = true
+    PZ._cfgDirty = true
     PZ.saveConfig()
     return applied
 end

@@ -346,7 +346,7 @@ local function persist()
     for id, v in pairs(state.saved) do copy[id] = v end
     PZ.cfg.adaptiveSaved = copy
     PZ.cfg.adaptiveStage = state.stage
-    PZ._optsDirty = true
+    PZ._cfgDirty = true
     PZ.saveConfig()
 end
 
@@ -361,7 +361,7 @@ function PZ.adaptiveRestoreInterrupted()
     end
     PZ.cfg.adaptiveSaved = {}
     PZ.cfg.adaptiveStage = 0
-    PZ._optsDirty = true
+    PZ._cfgDirty = true
     PZ.saveConfig()
     PZ.saveOptions()
     return n

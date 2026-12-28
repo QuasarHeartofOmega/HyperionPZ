@@ -89,7 +89,19 @@ end)
 
 
 Events.OnTick.Add(function()
-    if PZ.adaptiveTick then PZ.adaptiveTick() end
+    if PZ.adaptiveTick then
+        local ok, err = pcall(PZ.adaptiveTick)
+        if not ok then print("[HyperionPZ] adaptive error: " .. tostring(err)) end
+    end
+    -- periodic persistence flush (1 s gate): guarantees an eventual write even
+    -- when engine saveOptions() keeps resetting its own debounce window
+    if PZ.flushDirty then
+        local now = os.time()
+        if now ~= (PZ._lastFlushCheck or 0) then
+            PZ._lastFlushCheck = now
+            PZ.flushDirty(false)
+        end
+    end
     -- v1.3.0: experimental entity culling (timer-gated, pcall-protected internally)
     if PZ.entityCullingTick then pcall(PZ.entityCullingTick) end
     -- v1.3.0: preemptive zone/weather scaling (once per second, not every tick)
@@ -104,6 +116,7 @@ end)
 
 if Events.OnMainMenuEnter then
     Events.OnMainMenuEnter.Add(function()
+        if PZ.flushDirty then PZ.flushDirty(true) end
         PZ.adaptiveReset()
     end)
 end

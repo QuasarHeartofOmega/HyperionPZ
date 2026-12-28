@@ -7,8 +7,12 @@ local frames = 0
 local windowStart = 0
 local ema = nil
 local ALPHA = 0.2
-local defaultClock = (os and os.clock) or os.time
-local WINDOW = (os and os.clock) and 0.5 or 1.0
+-- Wall clock only: standard Lua os.clock() is CPU time (would distort FPS),
+-- and Kahlua's os.clock semantics are undocumented, so we do not rely on it.
+-- os.time() has 1 s resolution; with WINDOW 0.5 the first sample fires at dt=1.
+-- Tests inject PZ._fpsClockOverride for sub-second sampling.
+local defaultClock = os.time
+local WINDOW = 0.5
 
 local function onPreUIDraw()
     frames = frames + 1

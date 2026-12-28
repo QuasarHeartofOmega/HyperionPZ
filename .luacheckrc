@@ -1,7 +1,7 @@
 std = "lua51"
 globals = {
     "HyperionPZ", "getCore", "getPerformance", "getTextOrNull", "getText",
-    "getModStorage", "Events", "keyBinding", "Keyboard",
+    "getModStorage", "getSoundManager", "Events", "keyBinding", "Keyboard",
     "MainScreen", "ISButton", "ISPanel", "UIFont", "getTextManager",
     "getMouseX", "getMouseY", "getCell", "getClimateManager", "getPlayer",
     "IG_UI_RU", "IG_UI_EN", "HyperionTest",
