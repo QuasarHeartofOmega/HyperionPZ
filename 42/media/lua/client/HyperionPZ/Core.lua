@@ -1,5 +1,9 @@
 -- HyperionPZ: settings engine, presets, persistence
 HyperionPZ = HyperionPZ or {}
+
+-- ========================================================================
+-- 💖 Для Саши — чтобы даже в самые тяжёлые моменты игра не подвела
+-- ========================================================================
 local PZ = HyperionPZ
 
 PZ.version = "1.3.2"
@@ -499,12 +503,14 @@ function PZ.saveOptions()
         return -- откладываем синхронную запись на HDD
     end
     PZ._lastFlushTime = now
-    PZ._optsDirty = false
     local core = coreObj()
     if core == nil then return end
     local m = core.saveOptions
     if m == nil then m = core.SaveOptions end
-    if m ~= nil then pcall(m, core) end
+    if m ~= nil then 
+        pcall(m, core)
+        PZ._optsDirty = false
+    end
 end
 
 -- ---- config file I/O (Build 42 ModStorage ONLY) ----
@@ -603,7 +609,6 @@ function PZ.saveConfig()
         return -- откладываем синхронную запись на HDD
     end
     PZ._lastFlushTime = now
-    PZ._optsDirty = false
     if not PZ.cfg then return end
     local writer = PZ.configWriter(false)
     if not writer or writer.write == nil then
@@ -634,6 +639,7 @@ function PZ.saveConfig()
         end
     end
     if writer.close ~= nil then pcall(writer.close, writer) end
+    PZ._optsDirty = false
 end
 
 function PZ.snapshotOriginals()
