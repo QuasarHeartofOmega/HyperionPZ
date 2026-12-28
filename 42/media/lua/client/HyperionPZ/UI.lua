@@ -84,6 +84,18 @@ local function callOr(fn, ...)
     return nil
 end
 
+-- Core.lua's coreObj() is a FILE-LOCAL helper: every PZ Lua file is a separate
+-- chunk, so locals from Core.lua are NOT visible here. Calling coreObj() from
+-- UI.lua (commit 45448c4) was a nil-global call that aborted PZ.openUI() on F8
+-- ("attempt to call global 'coreObj' (a nil value)"). Resolve the Java Core
+-- object locally, Kahlua-safe: index/type-check first, never pcall a nil.
+local function coreObj()
+    if type(getCore) ~= "function" then return nil end
+    local ok, core = pcall(getCore)
+    if ok and core ~= nil then return core end
+    return nil
+end
+
 -- Non-empty table test without the base `next`: Build 42's Kahlua2 can expose
 -- `next` as nil, and calling a nil global is exactly the
 -- "Object tried to call nil" error that aborted UI:render on the
