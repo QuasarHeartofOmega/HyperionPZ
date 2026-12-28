@@ -5,6 +5,10 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
+-- ========================================================================
+-- 💖 Для Саши — чтобы даже в самые тяжёлые моменты игра не подвела
+-- ========================================================================
+
 -- Build 42's Kahlua2 may expose the base `next` as nil, and calling a nil
 -- global is the "Object tried to call nil" error that used to abort UI:render.
 -- pairs() is used all over this mod and is always present, so use it instead.
