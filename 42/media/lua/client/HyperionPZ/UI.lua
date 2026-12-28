@@ -399,6 +399,25 @@ function UI:listViewH()
     return self:getHeight() - LIST_Y - BOTTOM_H
 end
 
+-- B42's ISUI can run create() before the panel has real dimensions (or skip
+-- create entirely), leaving the settings list nil or zero/negative-sized: the
+-- right column then draws nothing and clicks fall through to the main panel.
+-- Build/repair the list lazily at render time, when sizes are final.
+function UI:ensureList()
+    local w = self:getWidth() - LIST_X - 14
+    local h = self:listViewH()
+    if w <= 0 or h <= 0 then return end
+    if not self.list then
+        self.list = List:new(LIST_X, LIST_Y, w, h)
+        self.list.ui = self
+        self.list:initialise()
+        self.list:instantiate()
+        self:addChild(self.list)
+    end
+    if self.list:getWidth() ~= w then self.list:setWidth(w) end
+    if self.list:getHeight() ~= h then self.list:setHeight(h) end
+end
+
 function UI:setStatus(msg)
     self.status = msg
     self.statusTime = os.time()
@@ -612,6 +631,7 @@ function UI:render()
     if self.preview then
         self:renderPreview(LIST_X, LIST_Y, listW, self:listViewH(), small)
     else
+        self:ensureList()
         if self.list then
             if #self.list.rows == 0 then self.list:buildRows() end
             self.list:setVisible(true)
@@ -703,6 +723,13 @@ function UI:renderPreview(x, y, w, h, font)
 end
 
 function UI:onMouseWheel(del)
+    if self.list then
+        local mx = getMouseX() - self:getAbsoluteX()
+        local my = getMouseY() - self:getAbsoluteY()
+        if mx >= LIST_X and my >= LIST_Y and my <= LIST_Y + self:listViewH() then
+            return self.list:onMouseWheel(del)
+        end
+    end
     return false
 end
 
@@ -710,7 +737,14 @@ function UI:clickRegion(x, y, dir)
     print("[HyperionPZ] Click at " .. tostring(x) .. "," .. tostring(y)
         .. " regions=" .. tostring(#self.regions))
     local r = self:regionAt(x, y)
-    if not r then return false end
+    if not r then
+        -- B42 child hit-testing can miss the list panel; forward manually.
+        if self.list and x >= LIST_X and x <= self:getWidth() - 14
+            and y >= LIST_Y and y <= LIST_Y + self:listViewH() then
+            return self.list:clickRegion(x - LIST_X, y - LIST_Y, dir)
+        end
+        return false
+    end
     if r.kind == "close" then
         PZ.closeUI()
     elseif r.kind == "preset" then
@@ -780,6 +814,13 @@ function PZ.openUI()
     PZ.ui:setVisible(true)
     PZ.ui:addToUIManager()
     if PZ.ui.bringToTop then PZ.ui:bringToTop() end
+    PZ._langCache = nil
+    local lst = PZ.ui.list
+    print("[HyperionPZ] UI opened v" .. tostring(PZ.version)
+        .. ": settings=" .. tostring(#PZ.settings)
+        .. " list=" .. tostring(lst ~= nil)
+        .. " rows=" .. tostring(lst and #lst.rows or -1)
+        .. " listH=" .. tostring(lst and lst:getHeight() or -1))
 end
 
 function PZ.closeUI()

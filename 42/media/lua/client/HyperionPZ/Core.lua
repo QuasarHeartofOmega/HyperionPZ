@@ -2,7 +2,7 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
-PZ.version = "1.3.1"
+PZ.version = "1.3.2"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -100,10 +100,10 @@ PZ.settings = {
       get = "getOptionTextureCompression", set = "setOptionTextureCompression" },
     { id = "texture2x", group = "textures", kind = "bool", restart = true,
       get = "getOptionTexture2x", set = "setOptionTexture2x" },
-    { id = "maxTex", group = "textures", kind = "int", restart = true,
+    { id = "maxTex", group = "textures", kind = "int", restart = true, texSize = true,
       get = "getOptionMaxTextureSize", set = "setOptionMaxTextureSize",
       values = { 256, 512, 1024, 2048 }, labels = { "256", "512", "1024", "2048" } },
-    { id = "maxVehTex", group = "textures", kind = "int", restart = true,
+    { id = "maxVehTex", group = "textures", kind = "int", restart = true, texSize = true,
       get = "getOptionMaxVehicleTextureSize", set = "setOptionMaxVehicleTextureSize",
       values = { 256, 512, 1024, 2048 }, labels = { "256", "512", "1024", "2048" } },
     { id = "mipmaps", group = "textures", kind = "bool",
@@ -288,6 +288,29 @@ end
 -- English strings in Strings.lua, and only then to the raw key.
 -- Every engine function is existence-checked BEFORE pcall(): pcall(nil, ...) is
 -- exactly the "Object tried to call nil in pcall" crash from console.txt.
+-- Game language probe: on some B42 setups the engine never loads the mod's
+-- Translate files, so getText() returns the raw key and the bundled fallback
+-- must follow the game language itself instead of always showing English.
+function PZ.uiLanguage()
+    if PZ._langCache then return PZ._langCache end
+    local lang = "en"
+    if type(getCore) == "function" then
+        local ok, core = pcall(getCore)
+        if ok and core ~= nil then
+            local m = core.getOptionLanguage
+            if m ~= nil then
+                local ok2, v = pcall(m, core)
+                if ok2 and type(v) == "string" and v ~= "" then
+                    lang = string.lower(string.sub(v, 1, 2))
+                end
+            end
+        end
+    end
+    if not (PZ.L and PZ.L[lang]) then lang = "en" end
+    PZ._langCache = lang
+    return lang
+end
+
 function PZ.t(key)
     local fullKey = "IGUI_HyperionPZ_" .. key
     if type(getText) == "function" then
@@ -296,6 +319,8 @@ function PZ.t(key)
             return txt
         end
     end
+    local L = PZ.L and PZ.L[PZ.uiLanguage()]
+    if L and L[key] then return L[key] end
     if PZ.L and PZ.L.en and PZ.L.en[key] then
         return PZ.L.en[key]
     end
@@ -434,6 +459,11 @@ function PZ.getValue(def)
     if m == nil then return nil end
     local ok, v = pcall(m, obj)
     if not ok then return nil end
+    -- B42 stores texture size as a 0..4 tier index (256 * 2^index); older
+    -- builds returned the raw size. Only map values that look like an index.
+    if def.texSize and type(v) == "number" and v >= 0 and v <= 4 then
+        v = 256 * (2 ^ v)
+    end
     if def.kind == "bool" then
         if v == true or v == 1 then return 1 end
         return 0
@@ -460,6 +490,9 @@ function PZ.setValue(def, value)
     if m == nil then return false end
     local arg = value
     if def.kind == "bool" then arg = (value == 1) end
+    if def.texSize and type(value) == "number" and value >= 256 then
+        arg = math.min(4, math.max(0, math.floor(math.log(value / 256) / math.log(2) + 0.5)))
+    end
     local ok = pcall(m, obj, arg)
     if ok then PZ._optsDirty = true end
     return ok
@@ -836,9 +869,9 @@ PZ.gcState = {
     enabled = true,
     idleSince = nil,        -- timestamp when speed first hit 0
     lastRun = 0,            -- last time GC ran (seconds)
-    runInterval = 3,        -- seconds between GC attempts
+    runInterval = 10,       -- seconds between GC attempts
     stepBudget = 100,       -- collectgarbage("step", N) budget
-    idleThreshold = 2,      -- seconds of zero-speed before we consider idle
+    idleThreshold = 5,      -- seconds of zero-speed before we consider idle
 }
 
 local function isInventoryOpen()
@@ -944,7 +977,7 @@ PZ.cullingState = {
     AUDIO_RANGE = 20,
     LOS_CHECK = true,
     lastTick = 0,
-    tickInterval = 2,       -- evaluate culling every N seconds (CPU budget)
+    tickInterval = 3,       -- evaluate culling every N seconds (CPU budget)
     culled = 0,             -- count of currently culled entities (for debug)
     _disabled = false,      -- set true on first pcall failure to prevent retry
 }
@@ -975,25 +1008,25 @@ local function hasLOS(cell, px, py, pz, zx, zy, zz)
     return true
 end
 
-local function hasRecentSound(cell, zx, zy, range)
-    -- Check the sound manager for active sounds near this zombie
-    -- IsoCell has getSoundManager or the global getSoundManager
-    if type(getSoundManager) ~= "function" then return true end
+-- Snapshot active sound emitter positions ONCE per culling tick. Returns nil
+-- when the API is unavailable (callers must then keep zombies active), or an
+-- array (possibly empty) of {x, y} positions.
+local function soundEmitterPositions()
+    if type(getSoundManager) ~= "function" then return nil end
     local ok, sm = pcall(getSoundManager)
-    if not ok or sm == nil then return true end
+    if not ok or sm == nil then return nil end
     local m = sm.getSoundEmitters
-    if m == nil then return true end
+    if m == nil then return nil end
     local ok2, emitters = pcall(m, sm)
-    if not ok2 or emitters == nil then return true end
-    -- Check if any emitter is within range of this zombie
+    if not ok2 or emitters == nil then return nil end
     local sizeM = emitters.size
-    if sizeM == nil then return true end
+    if sizeM == nil then return nil end
     local ok3, count = pcall(sizeM, emitters)
-    if not ok3 or type(count) ~= "number" then return true end
-    local r2 = range * range
+    if not ok3 or type(count) ~= "number" then return nil end
+    local getM = emitters.get
+    if getM == nil then return nil end
+    local out = {}
     for i = 0, count - 1 do
-        local getM = emitters.get
-        if getM == nil then return true end
         local ok4, emitter = pcall(getM, emitters, i)
         if ok4 and emitter ~= nil then
             local exM = emitter.getX
@@ -1002,13 +1035,12 @@ local function hasRecentSound(cell, zx, zy, range)
                 local ok5, ex = pcall(exM, emitter)
                 local ok6, ey = pcall(eyM, emitter)
                 if ok5 and ok6 and type(ex) == "number" and type(ey) == "number" then
-                    local dx, dy = ex - zx, ey - zy
-                    if dx * dx + dy * dy <= r2 then return true end
+                    table.insert(out, { x = ex, y = ey })
                 end
             end
         end
     end
-    return false
+    return out
 end
 
 function PZ.entityCullingTick()
@@ -1039,10 +1071,12 @@ function PZ.entityCullingTick()
             PZ.cullingState.culled = 0
             return
         end
-        local batchSize = 20
+        local batchSize = 8
         local processed = 0
         local cursor = PZ._cullCursor or 0
         local culledCount = 0
+        local emitters = soundEmitterPositions()
+        local audioR2 = PZ.cullingState.AUDIO_RANGE * PZ.cullingState.AUDIO_RANGE
         while processed < batchSize and processed < count do
             local idx = cursor % count
             local getM = list.get
@@ -1071,8 +1105,16 @@ function PZ.entityCullingTick()
                             if okZx and okZy and type(zx) == "number" and type(zy) == "number" then
                                 if hasLOS(cell, px, py, pz, zx, zy, zz) then
                                     shouldCull = false
-                                elseif hasRecentSound(cell, zx, zy, PZ.cullingState.AUDIO_RANGE) then
+                                elseif emitters == nil then
                                     shouldCull = false
+                                else
+                                    for _, e in ipairs(emitters) do
+                                        local dx, dy = e.x - zx, e.y - zy
+                                        if dx * dx + dy * dy <= audioR2 then
+                                            shouldCull = false
+                                            break
+                                        end
+                                    end
                                 end
                             end
                         end

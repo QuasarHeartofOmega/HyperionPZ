@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.2
+
+### Fixed
+- **Settings list empty / individual settings unclickable.** On B42 the list
+  child panel could end up nil or zero/negative-sized (`create()` runs before
+  the parent has real dimensions), so the right column drew nothing and clicks
+  fell through to the main panel. The list is now built/repaired lazily at
+  render time (`UI:ensureList`), its size is synced every frame, and
+  clicks/wheel over the list area are forwarded from the main panel as a
+  fallback. Opening the window logs the list state
+  (`UI opened v...: settings=... list=... rows=... listH=...`) for diagnostics.
+- **UI language ignored the game language.** When the engine does not load the
+  mod's Translate files, `PZ.t()` fell back to English only. The full RU string
+  table is now bundled in `Strings.lua`, and the fallback follows the game
+  language (`getCore():getOptionLanguage()`, cached, re-probed on window open).
+- **Texture size presets rejected by the engine.** B42's
+  `maxTextureSize`/`maxVehicleTextureSize` are 0..4 tier indices, not pixel
+  sizes (`IntegerConfigOption.setValue() ... greater than max=4` in console).
+  Values are now mapped both ways (256 * 2^index).
+- **Remaining 2-3 s hitches.** Entity culling batch reduced 20 -> 8 zombies and
+  interval 2 -> 3 s; sound emitter positions are snapshotted once per tick
+  instead of re-scanned per zombie. Smart GC interval 3 -> 10 s, idle threshold
+  2 -> 5 s.
+- `PZ.version` and `mod.info` bumped to 1.3.2.
+
 ## 1.3.1
 
 ### Fixed
