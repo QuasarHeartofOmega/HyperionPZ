@@ -306,21 +306,6 @@ function PZ.uiLanguage()
     return lang
 end
 
-function PZ.t(key)
-    local fullKey = "IGUI_HyperionPZ_" .. key
-    if type(getText) == "function" then
-        local ok, txt = pcall(getText, fullKey)
-        if ok and type(txt) == "string" and txt ~= "" and txt ~= fullKey then
-            return txt
-        end
-    end
-    local L = PZ.L and PZ.L[PZ.uiLanguage()]
-    if L and L[key] then return L[key] end
-    if PZ.L and PZ.L.en and PZ.L.en[key] then
-        return PZ.L.en[key]
-    end
-    return key
-end
 
 local function accessorObj(def)
     if def.src == "perf" then
@@ -1051,4 +1036,3 @@ function PZ.entityCullingTick()
         print("[HyperionPZ] Entity culling disabled due to error: " .. tostring(err))
     end
 end
-
