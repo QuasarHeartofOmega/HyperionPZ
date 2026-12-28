@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.4.1"
+PZ.version = "1.4.2"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -40,6 +40,7 @@ local PUD_NONE = const("iPerfPuddles_None", 3)
 -- kind: "bool" (0/1), "int" (one of values) or "zoom" (special string-array option)
 -- src: "core" = getCore(), "perf" = getPerformance()
 -- restart: change only takes effect after game restart
+-- restartFrom: restart only needed when moving away from that value
 PZ.groups = { "lighting", "world", "zombies", "textures", "system", "performance" }
 
 PZ.settings = {
@@ -47,10 +48,10 @@ PZ.settings = {
       get = "getLightingFPS", set = "setLightingFPS",
       values = { 5, 10, 15, 20, 25, 30, 45, 60 },
       labels = { "5", "10", "15", "20", "25", "30", "45", "60" } },
-    { id = "skybox", group = "lighting", kind = "int",
+    { id = "skybox", group = "lighting", kind = "int", restart = true,
       get = "getPerfSkybox", set = "setPerfSkybox",
       values = { SKY_STATIC, SKY_MEDIUM, SKY_HIGH }, labels = { "staticSky", "medium", "high" } },
-    { id = "reflections", group = "lighting", kind = "bool",
+    { id = "reflections", group = "lighting", kind = "bool", restart = true,
       get = "getPerfReflections", set = "setPerfReflections" },
     { id = "fogQuality", group = "lighting", kind = "int", src = "perf",
       get = "getFogQuality", set = "setFogQuality",
@@ -70,7 +71,7 @@ PZ.settings = {
     { id = "waterQuality", group = "world", kind = "int", src = "perf",
       get = "getWaterQuality", set = "setWaterQuality",
       values = { 0, 1, 2 }, labels = { "high", "medium", "low" } },
-    { id = "puddles", group = "world", kind = "int",
+    { id = "puddles", group = "world", kind = "int", restart = true, restartFrom = PUD_NONE,
       get = "getPerfPuddles", set = "setPerfPuddles",
       values = { PUD_ALL, PUD_RUTS, PUD_GROUND, PUD_NONE },
       labels = { "all", "groundRuts", "groundOnly", "noPuddles" } },
@@ -131,8 +132,8 @@ PZ.settings = {
       get = "getOptionVSync", set = "setOptionVSync" },
     { id = "zoomLimit", group = "system", kind = "zoom",
       get = "getOptionZoomLevels2x", set = "setOptionZoomLevels2x",
-      values = { 0, 100, 125, 150, 175, 200 },
-      labels = { "off", "100%", "125%", "150%", "175%", "200%" } },
+      values = { 0, 100, 125, 150, 175, 200, 225 },
+      labels = { "off", "100%", "125%", "150%", "175%", "200%", "225%" } },
 
     -- v1.3.0: internal performance features (src = "internal" -- stored in cfg, not engine)
     { id = "entityCulling", group = "performance", kind = "bool", src = "internal", experimental = true,
@@ -357,11 +358,18 @@ function PZ.uiLanguage()
     if type(getCore) == "function" then
         local ok, core = pcall(getCore)
         if ok and core ~= nil then
-            local m = core.getOptionLanguage
+            -- Build 42 has no Core.getOptionLanguage(); the engine exposes
+            -- Core.getOptionLanguageName() ("Russian", "English", ...).
+            local m = core.getOptionLanguageName
             if m ~= nil then
                 local ok2, v = pcall(m, core)
                 if ok2 and type(v) == "string" and v ~= "" then
-                    lang = string.lower(string.sub(v, 1, 2))
+                    local lv = string.lower(v)
+                    if string.find(lv, "russian") then
+                        lang = "ru"
+                    else
+                        lang = string.sub(lv, 1, 2)
+                    end
                 end
             end
         end
@@ -442,8 +450,13 @@ local function readZoomStrings()
     return s, s
 end
 
+-- Empty zoomLevels2x means "all engine levels enabled" (25..250 percents,
+-- MultiTextureFBO2.zoomLevelsDefault in Build 42).
+local ZOOM_DEFAULT = "250;225;200;175;150;125;100;75;50;25"
+
 local function maxZoomLevel(s)
-    local m = 100
+    if s == "" then return 250 end
+    local m = 0
     for num in string.gmatch(s, "%d+") do
         local v = tonumber(num)
         if v and v > m then m = v end
@@ -465,6 +478,7 @@ function PZ.getZoomLimit()
     local s1, s2 = readZoomStrings()
     if PZ.cfg.zoomOrig1x and s1 == PZ.cfg.zoomOrig1x and s2 == PZ.cfg.zoomOrig2x then return 0 end
     local m = math.max(maxZoomLevel(s1), maxZoomLevel(s2))
+    if m >= 250 then return 0 end  -- full engine range = limiter off
     for _, v in ipairs(PZ.settingsById.zoomLimit.values) do
         if v == m then return v end
     end
@@ -485,7 +499,10 @@ function PZ.setZoomLimit(value)
     end
     local s1, s2 = PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x or ""
     if value ~= 0 then
-        s1, s2 = filterZoom(s1, value), filterZoom(s2, value)
+        local base = s1
+        if base == "" then base = ZOOM_DEFAULT end
+        s1 = filterZoom(base, value)
+        s2 = s1
     end
     
     local mSet = core.setOptionZoomLevels2x
@@ -592,7 +609,6 @@ function PZ.saveOptions(force)
     local core = coreObj()
     if core == nil then return end
     local m = core.saveOptions
-    if m == nil then m = core.SaveOptions end
     if m ~= nil then
         pcall(m, core)
         PZ._optsDirty = false
@@ -833,6 +849,15 @@ function PZ.snapshotOriginals()
     if changed then PZ._cfgDirty = true PZ.saveConfig() end
 end
 
+-- Mirrors vanilla MainOptions.lua restartRequired(): skybox/reflections and the
+-- texture options need a restart whenever they change; puddles only when the
+-- value at load was "None" (restartFrom).
+local function restartFlag(def, old, new)
+    if not def.restart or old == new then return false end
+    if def.restartFrom ~= nil and old ~= def.restartFrom then return false end
+    return true
+end
+
 local function applyValueTable(tbl)
     local restartNeeded = false
     local applied = 0
@@ -842,7 +867,7 @@ local function applyValueTable(tbl)
             local old = PZ.getValue(def)
             if PZ.setValue(def, v) then
                 applied = applied + 1
-                if def.restart and old ~= v then
+                if restartFlag(def, old, v) then
                     restartNeeded = true
                     PZ.pendingRestart[def.id] = true
                 end
@@ -878,10 +903,10 @@ function PZ.setCustom(id, value)
         PZ.cfg.custom[id] = value
         PZ._cfgDirty = true
         PZ.saveConfig()
-        if def.restart and old ~= value then PZ.pendingRestart[id] = true end
+        if restartFlag(def, old, value) then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, value)
     end
-    return ok, (def.restart and old ~= value) or false
+    return ok, restartFlag(def, old, value)
 end
 
 function PZ.resetSetting(id)
@@ -900,10 +925,10 @@ function PZ.resetSetting(id)
         end
         PZ._cfgDirty = true
         PZ.saveConfig()
-        if def.restart and old ~= orig then PZ.pendingRestart[id] = true end
+        if restartFlag(def, old, orig) then PZ.pendingRestart[id] = true end
         PZ.onUserChanged(id, orig)
     end
-    return ok, (def.restart and old ~= orig) or false
+    return ok, restartFlag(def, old, orig)
 end
 
 function PZ.restoreOriginals()

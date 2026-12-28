@@ -20,6 +20,7 @@ check(store.vsync == false, "ultraperf vsync off (bool)")
 check(store.fpsCap == 60, "ultraperf fpsCap via PerformanceSettings")
 check(restart == true, "restart flag raised by restart-only texture options")
 check(PZ.pendingRestart.maxVehTex == true, "pendingRestart tracked")
+check(PZ.pendingRestart.skybox == true, "skybox restart flagged like vanilla MainOptions")
 check(PZ.cfg.orig.lightingFps == 15, "originals snapshot before apply")
 check(H.core.saved > 0, "saveOptions called")
 

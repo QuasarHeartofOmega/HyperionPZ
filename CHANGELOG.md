@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.2
+
+### Fixed
+- **Language fallback reads the right getter.** `uiLanguage()` now uses `Core.getOptionLanguageName()` (Build 42 removed `getOptionLanguage`), so bundled RU strings work when the engine did not load the mod's Translate files.
+- **Zoom limiter on default levels.** An empty `zoomLevels2x` means "all engine levels" (25..250 percents): the limiter now expands those defaults before filtering instead of silently writing back nothing; empty is reported as "off" rather than 100%, and 225% was added to the selectable caps.
+- **Restart banner matches vanilla.** `skybox`, `reflections` and `puddles` now raise the restart notice like `MainOptions.lua` (puddles only when leaving "None").
+- **Removed dead B41 fallbacks** (`Core.getOptionLanguage`, `Core.SaveOptions`).
+
 ## 1.4.1
 
 ### Fixed

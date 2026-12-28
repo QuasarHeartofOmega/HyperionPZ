@@ -4,7 +4,40 @@
 local H = dofile("tests/harness.lua")
 local check, PZ, store = H.check, H.PZ, H.store
 
-check(PZ.version == "1.4.1", "PZ.version bumped to 1.4.1")
+check(PZ.version == "1.4.2", "PZ.version bumped to 1.4.2")
+
+-- ------------------------------------------- v1.4.2: language + zoom + restart
+PZ.ensureLoaded()
+check(PZ.uiLanguage() == "ru", "uiLanguage follows getOptionLanguageName (Build 42)")
+
+local zoomOrigStore = store.zoom2x
+store.zoom2x = ""
+PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = nil, nil
+check(PZ.getZoomLimit() == 0, "empty zoomLevels2x = engine defaults = no limit")
+check(PZ.setZoomLimit(150) == true and store.zoom2x == "150;125;100;75;50;25",
+    "zoom limiter expands engine defaults before filtering")
+check(PZ.getZoomLimit() == 150, "zoom limit readable after filtering defaults")
+check(PZ.setZoomLimit(0) == true and store.zoom2x == "",
+    "zoom limit off restores the empty (default) string")
+PZ.cfg.zoomOrig1x, PZ.cfg.zoomOrig2x = nil, nil
+store.zoom2x = zoomOrigStore
+
+PZ.pendingRestart = {}
+store.puddles = 3
+PZ.setCustom("puddles", 1)
+check(PZ.pendingRestart.puddles == true, "puddles: leaving None flags a restart")
+PZ.pendingRestart = {}
+store.puddles = 0
+PZ.setCustom("puddles", 1)
+check(PZ.pendingRestart.puddles == nil, "puddles: All -> GroundWithRuts needs no restart")
+PZ.pendingRestart = {}
+store.skybox = 1
+PZ.setCustom("skybox", 0)
+check(PZ.pendingRestart.skybox == true, "skybox change flags a restart")
+PZ.pendingRestart = {}
+store.reflections = true
+PZ.setCustom("reflections", 0)
+check(PZ.pendingRestart.reflections == true, "reflections change flags a restart")
 
 -- ------------------------------------------------ accessor fallback + logs
 -- A nil accessor object must fall back to the other confirmed engine object
