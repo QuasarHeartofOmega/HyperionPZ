@@ -6,6 +6,7 @@ IG_UI_EN = {
     IGUI_HyperionPZ_adaptiveOff = "Adaptive is off",
     IGUI_HyperionPZ_adaptiveStage2 = "stage 2",
     IGUI_HyperionPZ_adaptiveWatch = "Adaptive: watching the load",
+    IGUI_HyperionPZ_alifeDetected = "Project A-LIFE detected. Aggressive culling adapted to keep the simulation running.",
     IGUI_HyperionPZ_all = "All",
     IGUI_HyperionPZ_always = "Always",
     IGUI_HyperionPZ_appliedPreset = "Preset applied",

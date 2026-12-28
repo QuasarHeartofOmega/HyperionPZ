@@ -17,6 +17,7 @@ jobs:
           lua5.1 tests/presets_test.lua
           lua5.1 tests/adaptive_test.lua
           lua5.1 tests/persistence_test.lua
+          lua5.1 tests/v140_test.lua
   luacheck:
     runs-on: ubuntu-latest
     continue-on-error: true

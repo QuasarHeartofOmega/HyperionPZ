@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.3.4"
+PZ.version = "1.4.0"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -94,7 +94,8 @@ PZ.settings = {
 
     { id = "tieredUpdates", group = "zombies", kind = "bool",
       get = "getOptionTieredZombieUpdates", set = "setOptionTieredZombieUpdates" },
-    { id = "ragdolls", group = "zombies", kind = "int", experimental = true,
+    -- ragdolls live on zombie.core.Core (getCore), NOT on PerformanceSettings
+    { id = "ragdolls", group = "zombies", kind = "int", src = "core", experimental = true,
       get = "getMaxActiveRagdolls", set = "setMaxActiveRagdolls",
       values = { 0, 10, 20, 50, 100 }, labels = { "0", "10", "20", "50", "100" } },
     { id = "physicsHit", group = "zombies", kind = "bool", experimental = true,
@@ -252,11 +253,77 @@ PZ.adaptiveReset = PZ.adaptiveReset or function() end
 PZ.onUserChanged = PZ.onUserChanged or function(id, value) end
 PZ.adaptiveRestoreInterrupted = PZ.adaptiveRestoreInterrupted or function() return 0 end
 
+-- v1.4.0 zero-stutter: getCore()/getPerformance() are process-lifetime
+-- singletons (zombie.core.Core / zombie.core.PerformanceSettings). Resolve them
+-- once and reuse; hot paths (UI render, PZ.t, adaptive/culling ticks) must
+-- never call the globals per frame. The cache refills lazily when nil.
+local _coreCache = nil
+local _perfCache = nil
+
 local function coreObj()
+    if _coreCache ~= nil then return _coreCache end
     if type(getCore) ~= "function" then return nil end
     local ok, core = pcall(getCore)
-    if ok and core ~= nil then return core end
+    if ok and core ~= nil then _coreCache = core return core end
     return nil
+end
+
+local function perfObj()
+    if _perfCache ~= nil then return _perfCache end
+    if type(getPerformance) ~= "function" then return nil end
+    local ok, perf = pcall(getPerformance)
+    if ok and perf ~= nil then _perfCache = perf return perf end
+    return nil
+end
+
+function PZ.perfRef()
+    return perfObj()
+end
+
+-- Player/cell are session objects: cached at OnGameStart, refreshed once per
+-- second from the OnTick gate (covers respawn), filled lazily when nil.
+function PZ.playerRef()
+    if PZ._player ~= nil then return PZ._player end
+    if type(getPlayer) ~= "function" then return nil end
+    local ok, p = pcall(getPlayer)
+    if ok and p ~= nil then PZ._player = p return p end
+    return nil
+end
+
+function PZ.cellRef()
+    if PZ._cell ~= nil then return PZ._cell end
+    if type(getCell) ~= "function" then return nil end
+    local ok, c = pcall(getCell)
+    if ok and c ~= nil then PZ._cell = c return c end
+    return nil
+end
+
+function PZ.refreshSessionRefs()
+    if type(getPlayer) == "function" then
+        local ok, p = pcall(getPlayer)
+        if ok and p ~= nil then PZ._player = p else PZ._player = nil end
+    end
+    if type(getCell) == "function" then
+        local ok, c = pcall(getCell)
+        if ok and c ~= nil then PZ._cell = c else PZ._cell = nil end
+    end
+end
+
+-- One clear console line per problem (available() probes run every UI frame;
+-- an unguarded print here would spam console.txt exactly like the old
+-- nil-call traces did). Never a silent refusal.
+local _accessWarned = {}
+local function warnOnce(key, msg)
+    if _accessWarned[key] then return end
+    _accessWarned[key] = true
+    print("[HyperionPZ] " .. msg)
+end
+
+-- Test hook (harness swaps engine globals between scenarios): drop the
+-- singleton caches so the next access re-resolves them.
+function PZ._resetAccessorCaches()
+    _coreCache = nil
+    _perfCache = nil
 end
 
 function PZ.detectLang()
@@ -307,18 +374,39 @@ function PZ.uiLanguage()
 end
 
 
+-- v1.4.0: when the declared accessor object is unavailable, fall back to the
+-- other confirmed engine object (Core <-> PerformanceSettings) instead of
+-- silently refusing; log the fallback once per setting. Lighting quality is
+-- read/written through getPerformance(), ragdolls through getCore().
 local function accessorObj(def)
-    if def.src == "perf" then
-        if type(getPerformance) ~= "function" then return nil end
-        local ok, perf = pcall(getPerformance)
-        if ok and perf ~= nil then return perf end
-        return nil
-    end
     if def.src == "internal" then
         PZ.ensureLoaded()
         return PZ
     end
-    return coreObj()
+    if def.src == "perf" then
+        local obj = perfObj()
+        if obj ~= nil then return obj end
+        obj = coreObj()
+        if obj ~= nil then
+            warnOnce(def.id .. ":fallback", "getPerformance() unavailable for '" .. def.id
+                .. "'; falling back to getCore()")
+            return obj
+        end
+        warnOnce(def.id .. ":noobj", "no accessor for '" .. def.id
+            .. "': getPerformance() and getCore() unavailable")
+        return nil
+    end
+    local obj = coreObj()
+    if obj ~= nil then return obj end
+    obj = perfObj()
+    if obj ~= nil then
+        warnOnce(def.id .. ":fallback", "getCore() unavailable for '" .. def.id
+            .. "'; falling back to getPerformance()")
+        return obj
+    end
+    warnOnce(def.id .. ":noobj", "no accessor for '" .. def.id
+        .. "': getCore() and getPerformance() unavailable")
+    return nil
 end
 
 -- Availability probe: INDEX the getter and check it for nil BEFORE calling it.
@@ -436,20 +524,30 @@ function PZ.getValue(def)
     local obj = accessorObj(def)
     if not obj then return nil end
     local m = obj[def.get]
-    if m == nil then return nil end
+    if m == nil then
+        warnOnce(def.id .. ":get", "getter '" .. def.get .. "' missing for '" .. def.id .. "'")
+        return nil
+    end
     local ok, v = pcall(m, obj)
     if not ok then return nil end
-    -- B42 stores texture size as a 0..4 tier index (256 * 2^index); older
-    -- builds returned the raw size. Only map values that look like an index.
-    if def.texSize and type(v) == "number" and v >= 0 and v <= 4 then
-        v = 256 * (2 ^ v)
-    end
     if def.kind == "bool" then
         if v == true or v == 1 then return 1 end
         return 0
     end
-    if type(v) == "number" then return math.floor(v + 0.5) end
-    return tonumber(v)
+    -- Hard type check: Java may hand back a number or a numeric string.
+    v = tonumber(v)
+    if v == nil then return nil end
+    -- B42 stores texture size as a 0..4 tier index (256 * 2^index); older
+    -- builds returned the raw pixel size. Normalize both to pixels; anything
+    -- between the two ranges is invalid and must not reach the UI.
+    if def.texSize then
+        if v >= 0 and v <= 4 then
+            v = 256 * (2 ^ math.floor(v))
+        elseif v < 256 then
+            return nil
+        end
+    end
+    return math.floor(v + 0.5)
 end
 
 function PZ.setValue(def, value)
@@ -465,11 +563,33 @@ function PZ.setValue(def, value)
     if not obj then return false end
     if not def.set then return false end
     local m = obj[def.set]
-    if m == nil then return false end
+    if m == nil then
+        warnOnce(def.id .. ":set", "setter '" .. def.set .. "' missing for '" .. def.id .. "'")
+        return false
+    end
     local arg = value
-    if def.kind == "bool" then arg = (value == 1) end
-    if def.texSize and type(value) == "number" and value >= 256 then
-        arg = math.min(4, math.max(0, math.floor(math.log(value / 256) / math.log(2) + 0.5)))
+    if def.kind == "bool" then
+        arg = (value == 1)
+    else
+        -- Hard type check before any Java call: refuse non-numeric input.
+        arg = tonumber(value)
+        if arg == nil then
+            warnOnce(def.id .. ":type", "non-numeric value for '" .. def.id .. "': " .. tostring(value))
+            return false
+        end
+        if def.texSize then
+            -- Pixels -> 0..4 tier index (log2). A value already given as an
+            -- index passes through; anything else is rejected, never clamped
+            -- into a wrong tier silently.
+            if arg >= 256 then
+                arg = math.floor(math.log(arg / 256) / math.log(2) + 0.5)
+            end
+            if arg < 0 or arg > 4 or arg ~= math.floor(arg) then
+                warnOnce(def.id .. ":range", "texture size out of range for '" .. def.id
+                    .. "': " .. tostring(value))
+                return false
+            end
+        end
     end
     local ok = pcall(m, obj, arg)
     if ok then PZ._optsDirty = true end
@@ -549,12 +669,64 @@ function PZ.configWriter(append)
     return storageCall(st, method, PZ.configFile)
 end
 
+-- ---- v1.4.0 debug diagnostics ----
+-- debugMode=true in HyperionPZ.ini logs adaptiveTick/entityCullingTick timing
+-- (getTimestamp, ms) to Zomboid/mod_storage/HyperionPZ/HyperionPZ_debug.log.
+-- The writer is opened once per session and closed on return to the main
+-- menu; every member is indexed before it is called (Kahlua2 nil-call guard).
+-- With debugMode=false none of this runs: zero overhead in normal play.
+PZ.debugFile = "HyperionPZ_debug.log"
+local _debugWriter = nil
+local _debugFailed = false
+
+function PZ.debugNow()
+    if type(getTimestamp) == "function" then
+        local ok, v = pcall(getTimestamp)
+        if ok and type(v) == "number" then return v end
+    end
+    return os.time() * 1000
+end
+
+function PZ.debugLog(tag, ms)
+    if _debugFailed then return end
+    if not (PZ.cfg and PZ.cfg.debugMode) then return end
+    if _debugWriter == nil then
+        local st = modStorage()
+        local w = nil
+        if st ~= nil then
+            w = storageCall(st, "writer", PZ.debugFile)
+            if w == nil then w = storageCall(st, "appender", PZ.debugFile) end
+        end
+        if w == nil or w.write == nil then
+            _debugFailed = true
+            print("[HyperionPZ] debugMode: no ModStorage writer for " .. PZ.debugFile)
+            return
+        end
+        _debugWriter = w
+    end
+    pcall(_debugWriter.write, _debugWriter,
+        string.format("%s %s %.2f ms\n", tostring(PZ.debugNow()), tag, ms))
+    if _debugWriter.flush ~= nil then pcall(_debugWriter.flush, _debugWriter) end
+end
+
+function PZ.debugClose()
+    if _debugWriter ~= nil then
+        if _debugWriter.close ~= nil then pcall(_debugWriter.close, _debugWriter) end
+        _debugWriter = nil
+    end
+end
+
 function PZ.ensureLoaded()
     if PZ.cfg then return end
     PZ.cfg = {
         autoApply = true, adaptive = false, preset = nil, custom = {}, orig = {},
         adaptiveSaved = {}, adaptiveStage = 0, zoomOrig1x = nil, zoomOrig2x = nil,
         internal = {},
+        -- v1.4.0: adaptive thresholds are config-driven, not hardcoded
+        debugMode = false,
+        adaptiveHordeCount = 30, adaptiveHordeRadius = 35,
+        adaptiveFpsFactor = 0.7, adaptiveFpsUncapped = 60,
+        adaptiveEscalateAfter = 20,
     }
     local reader = PZ.configReader()
     if not reader then return end
@@ -574,6 +746,18 @@ function PZ.ensureLoaded()
                 if v ~= "" and v ~= "custom" then PZ.cfg.preset = v end
             elseif k == "adaptiveStage" then
                 PZ.cfg.adaptiveStage = tonumber(v) or 0
+            elseif k == "debugMode" then
+                PZ.cfg.debugMode = (v == "1")
+            elseif k == "adaptiveHordeCount" then
+                PZ.cfg.adaptiveHordeCount = tonumber(v) or 30
+            elseif k == "adaptiveHordeRadius" then
+                PZ.cfg.adaptiveHordeRadius = tonumber(v) or 35
+            elseif k == "adaptiveFpsFactor" then
+                PZ.cfg.adaptiveFpsFactor = tonumber(v) or 0.7
+            elseif k == "adaptiveFpsUncapped" then
+                PZ.cfg.adaptiveFpsUncapped = tonumber(v) or 60
+            elseif k == "adaptiveEscalateAfter" then
+                PZ.cfg.adaptiveEscalateAfter = tonumber(v) or 20
             elseif k == "zoomOrig1x" then
                 PZ.cfg.zoomOrig1x = v
             elseif k == "zoomOrig2x" then
@@ -614,6 +798,12 @@ function PZ.saveConfig(force)
     w("adaptive=" .. (PZ.cfg.adaptive and "1" or "0") .. "\n")
     w("preset=" .. (PZ.cfg.preset or "") .. "\n")
     w("adaptiveStage=" .. tostring(PZ.cfg.adaptiveStage or 0) .. "\n")
+    w("debugMode=" .. (PZ.cfg.debugMode and "1" or "0") .. "\n")
+    w("adaptiveHordeCount=" .. tostring(PZ.cfg.adaptiveHordeCount or 30) .. "\n")
+    w("adaptiveHordeRadius=" .. tostring(PZ.cfg.adaptiveHordeRadius or 35) .. "\n")
+    w("adaptiveFpsFactor=" .. tostring(PZ.cfg.adaptiveFpsFactor or 0.7) .. "\n")
+    w("adaptiveFpsUncapped=" .. tostring(PZ.cfg.adaptiveFpsUncapped or 60) .. "\n")
+    w("adaptiveEscalateAfter=" .. tostring(PZ.cfg.adaptiveEscalateAfter or 20) .. "\n")
     if PZ.cfg.zoomOrig1x then
         w("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
         w("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
@@ -633,7 +823,9 @@ function PZ.saveConfig(force)
         end
     end
     if writer.close ~= nil then pcall(writer.close, writer) end
-    PZ._optsDirty = false
+    -- v1.4.0: never clear _optsDirty here -- engine options have their own
+    -- flush path; clearing it starved saveOptions() whenever a config write
+    -- happened first (settings silently not persisted).
     PZ._cfgDirty = false
     PZ._lastCfgFlush = now
 end
@@ -872,6 +1064,13 @@ PZ.cullingState = {
     tickInterval = 3,       -- evaluate culling every N seconds (CPU budget)
     culled = 0,             -- count of currently culled entities (for debug)
     _disabled = false,      -- set true on first pcall failure to prevent retry
+    -- v1.4.0 A-Life priority logic culling: distant zombies are never fully
+    -- disabled; they get a 1 s update window every 3 s (pathfinding interval
+    -- x3, inside the required x2-4 band). The pass runs every second so the
+    -- duty-cycle phases actually rotate.
+    aLifeInterval = 1,
+    aLifeCycle = 3,
+    aLifeActive = 1,
 }
 
 local function zombieDistanceToPlayer(z, px, py)
@@ -900,9 +1099,11 @@ local function hasLOS(cell, px, py, pz, zx, zy, zz)
     return true
 end
 
--- Snapshot active sound emitter positions ONCE per culling tick. Returns nil
--- when the API is unavailable (callers must then keep zombies active), or an
--- array (possibly empty) of {x, y} positions.
+-- Snapshot active sound emitter positions ONCE per culling tick into a pooled
+-- flat array (x1,y1,x2,y2,... + n). Returns nil when the API is unavailable
+-- (callers must then keep zombies active). Zero table allocation per tick:
+-- the pool is cleared in place and refilled with numeric slots only.
+local _soundPool = {}
 local function soundEmitterPositions()
     if type(getSoundManager) ~= "function" then return nil end
     local ok, sm = pcall(getSoundManager)
@@ -917,7 +1118,9 @@ local function soundEmitterPositions()
     if not ok3 or type(count) ~= "number" then return nil end
     local getM = emitters.get
     if getM == nil then return nil end
-    local out = {}
+    local pool = _soundPool
+    for k in pairs(pool) do pool[k] = nil end
+    local n = 0
     for i = 0, count - 1 do
         local ok4, emitter = pcall(getM, emitters, i)
         if ok4 and emitter ~= nil then
@@ -927,85 +1130,98 @@ local function soundEmitterPositions()
                 local ok5, ex = pcall(exM, emitter)
                 local ok6, ey = pcall(eyM, emitter)
                 if ok5 and ok6 and type(ex) == "number" and type(ey) == "number" then
-                    table.insert(out, { x = ex, y = ey })
+                    pool[n * 2 + 1] = ex
+                    pool[n * 2 + 2] = ey
+                    n = n + 1
                 end
             end
         end
     end
-    return out
+    pool.n = n
+    return pool
 end
 
-function PZ.entityCullingTick()
-    if not PZ.cullingState.enabled or PZ.cullingState._disabled then return end
-    if type(getPlayer) ~= "function" or type(getCell) ~= "function" then return end
+-- The culling pass is a file-local function defined ONCE (no per-tick closure
+-- allocation) and uses the cached player/cell references.
+local function cullingPass(now)
+    local player = PZ.playerRef()
+    if player == nil then return end
+    local cell = PZ.cellRef()
+    if cell == nil then return end
+    local px, py = player:getX(), player:getY()
+    local pz = 0
+    local pzM = player.getZ
+    if pzM ~= nil then
+        local okZ, zv = pcall(pzM, player)
+        if okZ and type(zv) == "number" then pz = zv end
+    end
+    local getZM = cell.getZombieList
+    if getZM == nil then return end
+    local ok2, list = pcall(getZM, cell)
+    if not ok2 or list == nil then return end
+    local sizeM = list.size
+    if sizeM == nil then return end
+    local ok3, count = pcall(sizeM, list)
+    if not ok3 or type(count) ~= "number" then return end
 
-    local now = os.time()
-    if now - PZ.cullingState.lastTick < PZ.cullingState.tickInterval then return end
-    PZ.cullingState.lastTick = now
+    if count == 0 then
+        PZ.cullingState.culled = 0
+        return
+    end
 
-    local ok, err = pcall(function()
-        local player = getPlayer()
-        if player == nil then return end
-        local cell = getCell()
-        if cell == nil then return end
-        local px, py = player:getX(), player:getY()
-        local pz = player:getZ() or 0
-        local getZM = cell.getZombieList
-        if getZM == nil then return end
-        local ok2, list = pcall(getZM, cell)
-        if not ok2 or list == nil then return end
-        local sizeM = list.size
-        if sizeM == nil then return end
-        local ok3, count = pcall(sizeM, list)
-        if not ok3 or type(count) ~= "number" then return end
+    -- A-Life compatibility: aggressive permanent suppression is replaced by
+    -- priority logic culling. Distant zombies keep updating in a 1 s window
+    -- every 3 s cycle (pathfinding interval x3); visible/audible/near zombies
+    -- are always released explicitly so the simulation never freezes.
+    local aLife = (PZ.hasALife == true)
+    local suppress = true
+    if aLife then
+        suppress = (now % PZ.cullingState.aLifeCycle) >= PZ.cullingState.aLifeActive
+    end
 
-        if count == 0 then
-            PZ.cullingState.culled = 0
-            return
-        end
-        local batchSize = 8
-        local processed = 0
-        local cursor = PZ._cullCursor or 0
-        local culledCount = 0
-        local emitters = soundEmitterPositions()
-        local audioR2 = PZ.cullingState.AUDIO_RANGE * PZ.cullingState.AUDIO_RANGE
-        while processed < batchSize and processed < count do
-            local idx = cursor % count
-            local getM = list.get
-            if getM == nil then break end
-            local ok4, zombie = pcall(getM, list, idx)
-            local shouldCull = false
+    local batchSize = 8
+    local processed = 0
+    local cursor = PZ._cullCursor or 0
+    local culledCount = 0
+    local emitters = soundEmitterPositions()
+    local audioR2 = PZ.cullingState.AUDIO_RANGE * PZ.cullingState.AUDIO_RANGE
+    while processed < batchSize and processed < count do
+        local idx = cursor % count
+        local getM = list.get
+        if getM == nil then break end
+        local ok4, zombie = pcall(getM, list, idx)
+        local shouldCull = false
 
-            if ok4 and zombie ~= nil then
-                local dist = zombieDistanceToPlayer(zombie, px, py)
-                if dist > PZ.cullingState.CULL_DISTANCE then
-                    shouldCull = true
+        if ok4 and zombie ~= nil then
+            local dist = zombieDistanceToPlayer(zombie, px, py)
+            if dist > PZ.cullingState.CULL_DISTANCE then
+                shouldCull = true
 
-                    -- Check line of sight
-                    if PZ.cullingState.LOS_CHECK then
-                        local zm = zombie.getX
-                        local zm2 = zombie.getY
-                        local zm3 = zombie.getZ
-                        if zm ~= nil and zm2 ~= nil then
-                            local okZx, zx = pcall(zm, zombie)
-                            local okZy, zy = pcall(zm2, zombie)
-                            local zz = 0
-                            if zm3 ~= nil then
-                                local okZz, v = pcall(zm3, zombie)
-                                if okZz and type(v) == "number" then zz = v end
-                            end
-                            if okZx and okZy and type(zx) == "number" and type(zy) == "number" then
-                                if hasLOS(cell, px, py, pz, zx, zy, zz) then
-                                    shouldCull = false
-                                elseif emitters == nil then
-                                    shouldCull = false
-                                else
-                                    for _, e in ipairs(emitters) do
-                                        local dx, dy = e.x - zx, e.y - zy
-                                        if dx * dx + dy * dy <= audioR2 then
-                                            shouldCull = false
-                                            break
-                                        end
+                -- Check line of sight
+                if PZ.cullingState.LOS_CHECK then
+                    local zm = zombie.getX
+                    local zm2 = zombie.getY
+                    local zm3 = zombie.getZ
+                    if zm ~= nil and zm2 ~= nil then
+                        local okZx, zx = pcall(zm, zombie)
+                        local okZy, zy = pcall(zm2, zombie)
+                        local zz = 0
+                        if zm3 ~= nil then
+                            local okZz, v = pcall(zm3, zombie)
+                            if okZz and type(v) == "number" then zz = v end
+                        end
+                        if okZx and okZy and type(zx) == "number" and type(zy) == "number" then
+                            if hasLOS(cell, px, py, pz, zx, zy, zz) then
+                                shouldCull = false
+                            elseif emitters == nil then
+                                shouldCull = false
+                            else
+                                for j = 1, emitters.n do
+                                    local dx = emitters[j * 2 - 1] - zx
+                                    local dy = emitters[j * 2] - zy
+                                    if dx * dx + dy * dy <= audioR2 then
+                                        shouldCull = false
+                                        break
                                     end
                                 end
                             end
@@ -1013,26 +1229,44 @@ function PZ.entityCullingTick()
                     end
                 end
             end
-
-            if shouldCull then
-                -- Cull: set the zombie to "inactive" state via update suppression
-                -- Culling relies solely on setUpdateOnlyWhenVisible (Build 42 internal).
-                -- When that method is unavailable the feature is a graceful no-op.
-                local suppressM = zombie.setUpdateOnlyWhenVisible
-                if suppressM ~= nil then
-                    pcall(suppressM, zombie, true)
-                end
-                culledCount = culledCount + 1
-            end
-            cursor = cursor + 1
-            processed = processed + 1
         end
-        PZ._cullCursor = cursor % count
-        PZ.cullingState.culled = culledCount
-    end)
+
+        if ok4 and zombie ~= nil then
+            -- Culling relies solely on setUpdateOnlyWhenVisible (Build 42
+            -- internal). When unavailable the feature is a graceful no-op.
+            local suppressM = zombie.setUpdateOnlyWhenVisible
+            if suppressM ~= nil then
+                if shouldCull then
+                    pcall(suppressM, zombie, suppress)
+                    if suppress then culledCount = culledCount + 1 end
+                elseif aLife then
+                    pcall(suppressM, zombie, false)
+                end
+            end
+        end
+        cursor = cursor + 1
+        processed = processed + 1
+    end
+    PZ._cullCursor = cursor % count
+    PZ.cullingState.culled = culledCount
+end
+
+function PZ.entityCullingTick()
+    if not PZ.cullingState.enabled or PZ.cullingState._disabled then return end
+    local now = os.time()
+    local interval = PZ.cullingState.tickInterval
+    if PZ.hasALife then interval = PZ.cullingState.aLifeInterval end
+    if now - PZ.cullingState.lastTick < interval then return end
+    PZ.cullingState.lastTick = now
+
+    local debug = (PZ.cfg ~= nil and PZ.cfg.debugMode == true)
+    local t0 = debug and PZ.debugNow() or 0
+    local ok, err = pcall(cullingPass, now)
     if not ok then
         -- Feature disabled on any error to protect vanilla game behavior
         PZ.cullingState._disabled = true
         print("[HyperionPZ] Entity culling disabled due to error: " .. tostring(err))
+    elseif debug then
+        PZ.debugLog("entityCullingTick", PZ.debugNow() - t0)
     end
 end

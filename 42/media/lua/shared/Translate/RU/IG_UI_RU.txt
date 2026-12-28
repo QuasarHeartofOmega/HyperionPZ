@@ -6,6 +6,7 @@ IG_UI_RU = {
     IGUI_HyperionPZ_adaptiveOff = "Адаптив выключен",
     IGUI_HyperionPZ_adaptiveStage2 = "ступень 2",
     IGUI_HyperionPZ_adaptiveWatch = "Адаптив: слежу за нагрузкой",
+    IGUI_HyperionPZ_alifeDetected = "Обнаружен Project A-LIFE. Агрессивный куллинг адаптирован для сохранения работы симуляции.",
     IGUI_HyperionPZ_all = "Все",
     IGUI_HyperionPZ_always = "Всегда",
     IGUI_HyperionPZ_appliedPreset = "Пресет применен",

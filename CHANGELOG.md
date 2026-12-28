@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.4.0
+
+### Fixed
+- **Settings application hardened (lighting / ragdolls / textures).**
+  `maxTex`/`maxVehTex` now normalize both engine representations with hard
+  type checks: `getValue` converts a 0..4 tier index to pixels
+  (`256 * 2^index`) and accepts raw pixel values; `setValue` converts pixels
+  back to a tier index (`log2(value / 256)`), accepts an index directly and
+  refuses non-numeric or out-of-range input instead of passing it to Java.
+  Ragdolls are explicitly routed through `getCore()`
+  (`getMaxActiveRagdolls`/`setMaxActiveRagdolls`), lighting quality through
+  `getPerformance()` (`getLightingQuality`/`setLightingQuality`).
+- **No more silent accessor refusals.** When `getCore()`/`getPerformance()`
+  is unavailable, the other confirmed engine object is tried as a fallback
+  and one clear line is printed to `console.txt` (once per setting — no
+  per-frame spam). Missing getters/setters are logged the same way.
+- **Engine options could be lost on exit.** `saveConfig()` cleared
+  `_optsDirty`, so a config flush starved `saveOptions()` whenever both were
+  pending; the flags are now fully independent.
+
+### Added
+- **Project A-LIFE compatibility.** Detected once at `OnGameBoot`
+  (`getActivatedMods`; string ids and `getName()`/`getId()` objects,
+  Kahlua-safe). With A-LIFE active, aggressive entity culling is replaced by
+  priority logic culling: distant zombies are never fully disabled — they
+  get a 1 s update window every 3 s (pathfinding interval x3), while
+  visible/audible/near zombies are always released. Without A-LIFE the
+  v1.3.4 aggressive culling is unchanged. A one-time chat notice informs the
+  user (chat API -> halo text -> console fallback).
+- **Config-driven adaptive thresholds.** `adaptiveHordeCount` (30),
+  `adaptiveHordeRadius` (35), `adaptiveFpsFactor` (0.7),
+  `adaptiveFpsUncapped` (60) and `adaptiveEscalateAfter` (20 s) are read from
+  `HyperionPZ.ini`; the two-stage machine and hysteresis are unchanged.
+- **`debugMode` flag (default off).** When enabled, `adaptiveTick` and
+  `entityCullingTick` execution times (`getTimestamp`, ms) are logged to
+  `Zomboid/mod_storage/HyperionPZ/HyperionPZ_debug.log` via
+  `getModStorage():writer()`; the writer is closed on return to the main
+  menu. Zero overhead when off.
+- Tests: `tests/v140_test.lua` (texture mapping, accessor routing/fallback,
+  A-Life duty cycle, one-time notice, pooling identity, config thresholds,
+  debug log, ini roundtrip); CI runs it; `alifeDetected` key added to the
+  RU/EN integrity checks.
+
+### Changed
+- **Zero-stutter pass.** `getCore()`/`getPerformance()` singletons are
+  cached (no per-frame global calls); player/cell are cached at
+  `OnGameStart` and refreshed at 1 Hz (respawn-safe). The adaptive reasons
+  table, preemptive snapshot, status parts and sound-emitter positions are
+  pooled and cleared in place (`for k in pairs(pool) do pool[k] = nil end`);
+  tick closures are hoisted to file-local functions. `PZ.t()` keeps the
+  `_textCache` and no longer reaches `getCore()` per call (cached object).
+  The FpsMeter EMA is the single dynamic benchmark (engine FPS getters are
+  only a cold-start fallback); the mod contains no startup micro-benchmark
+  or A/B testing code.
+- `PZ.version` / `mod.info` bumped to 1.4.0; README A-LIFE section updated
+  (manually disabling culling is no longer required).
+
 ## 1.3.4
 
 ### Fixed

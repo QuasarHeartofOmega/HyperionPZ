@@ -32,7 +32,7 @@ end
 
 -- translation keys present in BOTH languages
 local extra = { "title","subtitle","presets","settings","restore","autoApply","adaptive","adaptiveDesc",
-    "adaptiveActive","adaptiveWatch","adaptiveOff","adaptiveStage2","availableCount","fpsLabel",
+    "adaptiveActive","adaptiveWatch","adaptiveOff","adaptiveStage2","alifeDetected","availableCount","fpsLabel",
     "changedTip","adaptiveMarkTip","restartBanner","previewTitle","previewApply","previewCancel",
     "previewMore","previewEmpty","langNote","settingReset","rowResetTip","expNote","expTip",
     "restartNote","restartTip","unavailable","current","custom","none","appliedPreset","restored",

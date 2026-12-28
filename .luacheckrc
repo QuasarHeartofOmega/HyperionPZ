@@ -4,6 +4,7 @@ globals = {
     "getModStorage", "getSoundManager", "Events", "keyBinding", "Keyboard",
     "MainScreen", "ISButton", "ISPanel", "UIFont", "getTextManager",
     "getMouseX", "getMouseY", "getCell", "getClimateManager", "getPlayer",
+    "getActivatedMods", "getTimestamp", "ISChat", "HaloTextHelper",
     "IG_UI_RU", "IG_UI_EN", "HyperionTest",
 }
 unused_args = false

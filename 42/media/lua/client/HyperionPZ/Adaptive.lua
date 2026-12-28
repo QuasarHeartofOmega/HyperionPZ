@@ -60,7 +60,8 @@ local preemptiveState = {
     active = false,
     zoneTriggered = false,
     weatherTriggered = false,
-    savedBeforePreemptive = nil,
+    -- pooled: allocated once, cleared in place on activation (zero-stutter)
+    savedBeforePreemptive = {},
     lastTrigger = 0,
     lastRestore = 0,
     restoreQueue = {},
@@ -103,77 +104,78 @@ local function getWeatherTrigger()
     return nil
 end
 
-function PZ.preemptiveDowngrade()
-    if not PZ.preemptiveEnabled or preemptiveState._disabled then return end
-    if type(getPlayer) ~= "function" then return end
+-- Hoisted pass: defined once, no per-tick closure allocation. Runs at most
+-- once per second (OnTick gate in Hooks.lua); weather via getClimateManager
+-- is only ever read inside this throttled pass.
+local function preemptivePass()
+    local player = PZ.playerRef()
+    if player == nil then return end
+    local px, py = player:getX(), player:getY()
+    local now = os.time()
 
-    local ok, err = pcall(function()
-        local player = getPlayer()
-        if player == nil then return end
-        local px, py = player:getX(), player:getY()
-        local now = os.time()
+    -- Evaluate conditions
+    local zoneName = inHeavyZone(px, py)
+    local weatherEvent = getWeatherTrigger()
 
-        -- Evaluate conditions
-        local zoneName = inHeavyZone(px, py)
-        local weatherEvent = getWeatherTrigger()
+    preemptiveState.zoneTriggered = (zoneName ~= nil)
+    preemptiveState.weatherTriggered = (weatherEvent ~= nil)
 
-        preemptiveState.zoneTriggered = (zoneName ~= nil)
-        preemptiveState.weatherTriggered = (weatherEvent ~= nil)
+    local shouldActivate = preemptiveState.zoneTriggered or preemptiveState.weatherTriggered
 
-        local shouldActivate = preemptiveState.zoneTriggered or preemptiveState.weatherTriggered
+    if shouldActivate and not preemptiveState.active then
+        -- PREEMPTIVE DOWNGRADE: act BEFORE the FPS drops
+        preemptiveState.active = true
+        preemptiveState.lastTrigger = now
+        local saved = preemptiveState.savedBeforePreemptive
+        for k in pairs(saved) do saved[k] = nil end
 
-        if shouldActivate and not preemptiveState.active then
-            -- PREEMPTIVE DOWNGRADE: act BEFORE the FPS drops
-            preemptiveState.active = true
-            preemptiveState.lastTrigger = now
-            preemptiveState.savedBeforePreemptive = {}
-
-            for id, cheap in pairs(PREEMPTIVE_CONFIG.preemptiveValues) do
-                local def = PZ.settingsById[id]
-                if def and PZ.available(def) then
-                    local current = PZ.getValue(def)
-                    if current ~= nil and current ~= cheap then
-                        preemptiveState.savedBeforePreemptive[id] = current
-                        PZ.setValue(def, cheap)
-                    end
+        for id, cheap in pairs(PREEMPTIVE_CONFIG.preemptiveValues) do
+            local def = PZ.settingsById[id]
+            if def and PZ.available(def) then
+                local current = PZ.getValue(def)
+                if current ~= nil and current ~= cheap then
+                    saved[id] = current
+                    PZ.setValue(def, cheap)
                 end
-            end
-            PZ.saveOptions()
-            print("[HyperionPZ] Preemptive downgrade activated"
-                .. (zoneName and " (zone: " .. zoneName .. ")" or "")
-                .. (weatherEvent and " (weather: " .. weatherEvent .. ")" or ""))
-
-        elseif not shouldActivate and preemptiveState.active then
-            -- Cooldown: don't restore immediately, wait for stability
-            if now - preemptiveState.lastTrigger < PREEMPTIVE_CONFIG.COOLDOWN_SECONDS then
-                return
-            end
-            -- Gradually restore saved settings
-            if now - preemptiveState.lastRestore < PREEMPTIVE_CONFIG.RESTORE_INTERVAL then
-                return
-            end
-            preemptiveState.lastRestore = now
-
-            if preemptiveState.savedBeforePreemptive then
-                for id, original in pairs(preemptiveState.savedBeforePreemptive) do
-                    local def = PZ.settingsById[id]
-                    if def and PZ.available(def) then
-                        PZ.setValue(def, original)
-                        preemptiveState.savedBeforePreemptive[id] = nil
-                        PZ.saveOptions()
-                        return  -- restore one setting per interval (smooth)
-                    end
-                end
-            end
-            -- All restored
-            if not tableNonEmpty(preemptiveState.savedBeforePreemptive or {}) then
-                preemptiveState.active = false
-                preemptiveState.savedBeforePreemptive = nil
-                print("[HyperionPZ] Preemptive settings restored")
             end
         end
-    end)
+        PZ.saveOptions()
+        print("[HyperionPZ] Preemptive downgrade activated"
+            .. (zoneName and " (zone: " .. zoneName .. ")" or "")
+            .. (weatherEvent and " (weather: " .. weatherEvent .. ")" or ""))
 
+    elseif not shouldActivate and preemptiveState.active then
+        -- Cooldown: don't restore immediately, wait for stability
+        if now - preemptiveState.lastTrigger < PREEMPTIVE_CONFIG.COOLDOWN_SECONDS then
+            return
+        end
+        -- Gradually restore saved settings
+        if now - preemptiveState.lastRestore < PREEMPTIVE_CONFIG.RESTORE_INTERVAL then
+            return
+        end
+        preemptiveState.lastRestore = now
+
+        local saved = preemptiveState.savedBeforePreemptive
+        for id, original in pairs(saved) do
+            local def = PZ.settingsById[id]
+            if def and PZ.available(def) then
+                PZ.setValue(def, original)
+                saved[id] = nil
+                PZ.saveOptions()
+                return  -- restore one setting per interval (smooth)
+            end
+        end
+        -- All restored
+        if not tableNonEmpty(saved) then
+            preemptiveState.active = false
+            print("[HyperionPZ] Preemptive settings restored")
+        end
+    end
+end
+
+function PZ.preemptiveDowngrade()
+    if not PZ.preemptiveEnabled or preemptiveState._disabled then return end
+    local ok, err = pcall(preemptivePass)
     if not ok then
         preemptiveState._disabled = true
         print("[HyperionPZ] Preemptive scaling disabled due to error: " .. tostring(err))
@@ -220,10 +222,13 @@ local state = {
 }
 PZ.adaptiveState = state
 
-local function safe(fn)
-    local ok, v = pcall(fn)
-    if ok then return v end
-    return nil
+-- v1.4.0: escalation thresholds are read from HyperionPZ.ini (defaults below
+-- stay as fallbacks); the two-stage machine itself is unchanged.
+local function cfgNum(key, default)
+    PZ.ensureLoaded()
+    local v = PZ.cfg and PZ.cfg[key]
+    if type(v) == "number" then return v end
+    return default
 end
 
 -- Kahlua-safe method call: only invoke a member when it actually exists. B42's
@@ -242,20 +247,27 @@ local function hasReason(reasons, key)
     return false
 end
 
--- ---- FPS reading: probe getPerformance() every ~5s, fallback to FpsMeter ----
+-- ---- FPS reading: the FpsMeter EMA is the single dynamic benchmark ----
+-- Engine FPS getters are only a fallback for setups where the EMA has not
+-- produced a sample yet; getPerformance() itself is cached (PZ.perfRef).
 local fpsGetter = nil
 local lastProbe = 0
+local FPS_GETTERS = { "getFPS", "getAverageFPS", "getMeasuredFPS" }
 
 local function readFPS()
+    if PZ.getMeasuredFPS then
+        local v = PZ.getMeasuredFPS()
+        if type(v) == "number" and v > 0 then return v end
+    end
     local now = os.time()
     if not fpsGetter and now - lastProbe >= 5 then
         lastProbe = now
-        local perf = safe(function() return getPerformance() end)
+        local perf = PZ.perfRef and PZ.perfRef() or nil
         if perf then
             -- NB: getFramerate() is the cap, NOT measured FPS - do not use it here.
             -- Index each candidate and skip nil: invoking a missing member raises a
             -- Java exception that Kahlua logs even inside pcall (console spam).
-            for _, name in ipairs({ "getFPS", "getAverageFPS", "getMeasuredFPS" }) do
+            for _, name in ipairs(FPS_GETTERS) do
                 local v = callIf(perf, name)
                 if type(v) == "number" and v > 0 then
                     fpsGetter = name
@@ -265,42 +277,56 @@ local function readFPS()
         end
     end
     if fpsGetter then
-        local perf = safe(function() return getPerformance() end)
+        local perf = PZ.perfRef and PZ.perfRef() or nil
         local v = perf and callIf(perf, fpsGetter)
         if type(v) == "number" and v > 0 then return v end
     end
-    if PZ.getMeasuredFPS then return PZ.getMeasuredFPS() end
     return nil
 end
 
 -- ---- triggers ----
+-- Hoisted scan: defined once, called through pcall with arguments (no closure
+-- allocation per check). Runs only inside the 1 s adaptiveTick gate.
+local function countNearby(list, px, py, r2, limit)
+    local n = 0
+    for i = 0, list:size() - 1 do
+        local z = list:get(i)
+        local dx, dy = z:getX() - px, z:getY() - py
+        if dx * dx + dy * dy <= r2 then
+            n = n + 1
+            if n >= limit then return n end
+        end
+    end
+    return n
+end
+
 local function hordeNear()
-    local player = safe(function() return getPlayer() end)
-    local cell = safe(function() return getCell() end)
+    local player = PZ.playerRef()
+    local cell = PZ.cellRef()
     if not player or not cell then return false end
     local list = callIf(cell, "getZombieList")
     if not list then return false end
     local px, py = player:getX(), player:getY()
-    local r2 = HORDE_RADIUS * HORDE_RADIUS
-    local n = 0
-    local ok = pcall(function()
-        for i = 0, list:size() - 1 do
-            local z = list:get(i)
-            local dx, dy = z:getX() - px, z:getY() - py
-            if dx * dx + dy * dy <= r2 then
-                n = n + 1
-                if n >= HORDE_COUNT then return end
-            end
-        end
-    end)
-    return ok and n >= HORDE_COUNT
+    local radius = cfgNum("adaptiveHordeRadius", HORDE_RADIUS)
+    local limit = cfgNum("adaptiveHordeCount", HORDE_COUNT)
+    local ok, n = pcall(countNearby, list, px, py, radius * radius, limit)
+    return ok and type(n) == "number" and n >= limit
 end
 
+-- Pooled reasons table: cleared in place and refilled every check; adaptive
+-- paths never allocate a fresh table (zero-stutter rule).
+local reasonsPool = {}
+
 function PZ.adaptiveTriggers()
-    local reasons = {}
+    local reasons = reasonsPool
+    for k in pairs(reasons) do reasons[k] = nil end
     if hordeNear() then table.insert(reasons, "r_horde") end
 
-    local cm = safe(function() return getClimateManager() end)
+    local cm = nil
+    if type(getClimateManager) == "function" then
+        local ok, v = pcall(getClimateManager)
+        if ok then cm = v end
+    end
     if cm then
         if callIf(cm, "getIsThunderStorming") == true then
             table.insert(reasons, "r_storm")
@@ -315,7 +341,7 @@ function PZ.adaptiveTriggers()
         end
     end
 
-    local p = safe(function() return getPlayer() end)
+    local p = PZ.playerRef()
     local vehicle = p and callIf(p, "getVehicle")
     if vehicle then
         local speed = callIf(vehicle, "getSpeed")
@@ -328,11 +354,11 @@ function PZ.adaptiveTriggers()
     if fps then
         local threshold
         if PZ.getValue(PZ.settingsById.uncapped) == 1 then
-            threshold = FPS_UNCAPPED
+            threshold = cfgNum("adaptiveFpsUncapped", FPS_UNCAPPED)
         else
             local cap = PZ.getValue(PZ.settingsById.fpsCap) or 60
             if cap <= 0 then cap = 60 end
-            threshold = cap * FPS_FACTOR
+            threshold = cap * cfgNum("adaptiveFpsFactor", FPS_FACTOR)
         end
         if fps < threshold then table.insert(reasons, "r_fps") end
     end
@@ -340,11 +366,16 @@ function PZ.adaptiveTriggers()
 end
 
 -- ---- persistence of the interrupted-adaptive snapshot ----
+-- Copies into the existing cfg table in place: no fresh table per persist.
 local function persist()
     PZ.ensureLoaded()
-    local copy = {}
-    for id, v in pairs(state.saved) do copy[id] = v end
-    PZ.cfg.adaptiveSaved = copy
+    local dst = PZ.cfg.adaptiveSaved
+    if type(dst) ~= "table" then
+        dst = {}
+        PZ.cfg.adaptiveSaved = dst
+    end
+    for k in pairs(dst) do dst[k] = nil end
+    for id, v in pairs(state.saved) do dst[id] = v end
     PZ.cfg.adaptiveStage = state.stage
     PZ._cfgDirty = true
     PZ.saveConfig()
@@ -445,11 +476,11 @@ function PZ.adaptiveDisengage()
         if def and PZ.available(def) and PZ.setValue(def, v) then changed = true end
     end
     if changed then PZ.saveOptions() end
-    state.saved = {}
-    state.targetCalm = {}
+    for k in pairs(state.saved) do state.saved[k] = nil end
+    for k in pairs(state.targetCalm) do state.targetCalm[k] = nil end
     state.engaged = false
     state.stage = 0
-    state.reasons = {}
+    for k in pairs(state.reasons) do state.reasons[k] = nil end
     state.fpsLowSince = 0
     state.fpsCalmStreak = 0
     persist()
@@ -464,7 +495,7 @@ function PZ.adaptiveReset()
     state.lastCheck = 0
     state.fpsLowSince = 0
     state.fpsCalmStreak = 0
-    state.targetCalm = {}
+    for k in pairs(state.targetCalm) do state.targetCalm[k] = nil end
     persist()
 end
 
@@ -491,10 +522,16 @@ end
 function PZ.adaptiveTick()
     PZ.ensureLoaded()
     if not PZ.cfg.adaptive then return end
-    if not getPlayer or not getPlayer() then return end
+    -- Timer gate FIRST: the 1 Hz check covers every heavy operation (zombie
+    -- count, climate, FPS). No getPlayer() per tick -- cached reference only.
     local now = PZ._adaptiveNowOverride or os.time()
     if now == state.lastCheck then return end
     state.lastCheck = now
+    if PZ.playerRef() == nil then return end
+
+    local debug = (PZ.cfg.debugMode == true)
+    local t0 = debug and PZ.debugNow() or 0
+
     local reasons = PZ.adaptiveTriggers()
     state.reasons = reasons
     PZ.adaptiveEvaluate(#reasons > 0, now)
@@ -504,7 +541,8 @@ function PZ.adaptiveTick()
         if hasFps then
             state.fpsCalmStreak = 0
             if state.fpsLowSince == 0 then state.fpsLowSince = now end
-            if state.stage == 1 and now - state.fpsLowSince >= ESCALATE_AFTER
+            if state.stage == 1
+                and now - state.fpsLowSince >= cfgNum("adaptiveEscalateAfter", ESCALATE_AFTER)
                 and now - state.lastStageSwitch >= STAGE_COOLDOWN then
                 state.stage = 2
                 applyManaged(2)
@@ -527,6 +565,8 @@ function PZ.adaptiveTick()
         end
         if applyTargeted(reasons) then persist() end
     end
+
+    if debug then PZ.debugLog("adaptiveTick", PZ.debugNow() - t0) end
 end
 
 -- user manually changed a managed setting while engaged: keep the new value
@@ -562,11 +602,15 @@ function PZ.onUserChanged(id, value)
     end
 end
 
+-- pooled: the status line is rebuilt on every UI render frame while engaged
+local statusParts = {}
+
 function PZ.adaptiveStatusText()
     PZ.ensureLoaded()
     if not PZ.cfg.adaptive then return PZ.t("adaptiveOff") end
     if state.engaged then
-        local parts = {}
+        local parts = statusParts
+        for k in pairs(parts) do parts[k] = nil end
         for _, r in ipairs(state.reasons) do
             table.insert(parts, PZ.t(r))
         end
