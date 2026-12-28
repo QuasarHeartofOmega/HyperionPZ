@@ -5,7 +5,7 @@
 local H = dofile("tests/harness.lua")
 local PZ = H.PZ
 local t = 1000
-os.time = function() return t end
+os.time = function() return t end -- luacheck: ignore 122
 
 PZ.ensureLoaded()
 PZ.applyPreset("ultraperf")
@@ -33,6 +33,11 @@ H.check(PZ.cfg.custom.smartGC == nil, "unknown custom id filtered on load")
 H.check(PZ.cfg.custom.fpsCap == 60, "known custom id kept on load")
 H.check(PZ.cfg.orig.lightingFps == 15, "known orig id kept on load")
 H.check(PZ.cfg.internal.bogus == nil, "unknown internal id filtered on load")
+H.files["HyperionPZ.ini"] = "internal.entityCulling=1\ninternal.cullDistance=55\n"
+PZ.cfg = nil
+PZ.ensureLoaded()
+H.check(PZ.cfg.internal.entityCulling == 1, "known internal id parsed without leading dot")
+H.check(PZ.cfg.internal.cullDistance == 55, "internal cullDistance parsed correctly")
 
 -- main-menu enter forces a flush of pending changes
 PZ.setCustom("waterQuality", 2)

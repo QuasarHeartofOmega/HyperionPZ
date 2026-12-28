@@ -103,8 +103,7 @@ end
 -- pairs() is used throughout this mod and is always available.
 local function tableNonEmpty(t)
     if type(t) ~= "table" then return false end
-    for _ in pairs(t) do return true end
-    return false
+    return next(t) ~= nil
 end
 
 -- TextManager:MeasureStringX is a Java member; index it first (a missing member

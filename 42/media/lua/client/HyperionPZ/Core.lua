@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.3.3"
+PZ.version = "1.3.4"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -474,9 +474,7 @@ function PZ.setValue(def, value)
         return ok
     end
     if def.src == "internal" then
-        local ok = PZ:setInternal(def.id, value)
-        if ok then PZ._optsDirty = true end
-        return ok
+        return PZ:setInternal(def.id, value)
     end
     local obj = accessorObj(def)
     if not obj then return false end
@@ -605,7 +603,7 @@ function PZ.ensureLoaded()
                 local id = string.sub(k, 15)
                 if PZ.settingsById[id] then PZ.cfg.adaptiveSaved[id] = tonumber(v) end
             elseif string.find(k, "^internal%.") then
-                local id = string.sub(k, 9)
+                local id = string.sub(k, 10)
                 if PZ.internalDefaults[id] ~= nil then PZ.cfg.internal[id] = tonumber(v) end
             end
         end
@@ -767,9 +765,7 @@ function PZ.applySaved()
     if PZ.cfg.preset and PZ.presets[PZ.cfg.preset] then
         applyValueTable(PZ.presets[PZ.cfg.preset])
     else
-        local hasCustom = false
-        for _, _ in pairs(PZ.cfg.custom) do hasCustom = true break end
-        if hasCustom then applyValueTable(PZ.cfg.custom) end
+        if next(PZ.cfg.custom) ~= nil then applyValueTable(PZ.cfg.custom) end
     end
 end
 
@@ -859,7 +855,10 @@ function PZ.t(key)
         end
     end
     if not result then
-        if PZ.L and PZ.L.en and PZ.L.en[key] then
+        local L = PZ.L and PZ.L[PZ.uiLanguage()]
+        if L and L[key] ~= nil then
+            result = L[key]
+        elseif PZ.L and PZ.L.en and PZ.L.en[key] ~= nil then
             result = PZ.L.en[key]
         else
             result = key
@@ -1032,13 +1031,11 @@ function PZ.entityCullingTick()
 
             if shouldCull then
                 -- Cull: set the zombie to "inactive" state via update suppression
-                -- Use setUpdateOnlyWhenVisible if available (Build 42 internal), or fall
-                -- back to a meta-flag that Hooks.lua checks before calling zombie:update()
+                -- Culling relies solely on setUpdateOnlyWhenVisible (Build 42 internal).
+                -- When that method is unavailable the feature is a graceful no-op.
                 local suppressM = zombie.setUpdateOnlyWhenVisible
                 if suppressM ~= nil then
                     pcall(suppressM, zombie, true)
-                else
-                    zombie.__hyperionCulled = true
                 end
                 culledCount = culledCount + 1
             end
@@ -1055,7 +1052,3 @@ function PZ.entityCullingTick()
     end
 end
 
-function PZ.isEntityCulled(zombie)
-    if not PZ.cullingState.enabled or PZ.cullingState._disabled then return false end
-    return zombie ~= nil and zombie.__hyperionCulled == true
-end

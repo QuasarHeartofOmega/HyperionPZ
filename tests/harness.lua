@@ -14,7 +14,7 @@ H.failures = 0
 H.caught = 0
 do
     local realPcall = _G.pcall
-    local unpack = table.unpack or unpack
+    local unpack = table.unpack or unpack -- luacheck: ignore 143
     _G.pcall = function(...)
         local r = { realPcall(...) }
         if not r[1] then H.caught = H.caught + 1 end
@@ -121,7 +121,7 @@ function getModStorage()
 end
 
 local realRequire = require
-function require(name)
+function require(name) -- luacheck: ignore 121
     if name == "zombie/core/Core" or name == "zombie.core.Core" then
         return {
             iPerfSkybox_Static = 0, iPerfSkybox_Medium = 1, iPerfSkybox_High = 2,

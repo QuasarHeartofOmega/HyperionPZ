@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.4
+
+### Fixed
+- **Persisted internal settings mis-parsed.** The `internal.` ini prefix was
+  stripped with `string.sub(k, 9)` instead of `10`, leaving a leading dot in the
+  id; known internal ids are now parsed and restored correctly.
+- **Duplicate `PZ.t` definition.** The v1.3.0 text-cache version silently
+  overrode the v1.3.2 language-aware version, so the fallback ignored the game
+  language. The dead definition is removed and the cache version now follows the
+  game language (`PZ.L[PZ.uiLanguage()]` -> EN -> key).
+- **Dead entity-culling fallback.** Removed the unused `isEntityCulled` /
+  `__hyperionCulled` meta-flag (no hook ever read it); culling relies solely on
+  `setUpdateOnlyWhenVisible` and is a graceful no-op when unavailable.
+- Removed a redundant engine dirty-flag for internal settings in `setValue`.
+
+### Changed
+- luacheck clean: non-empty table idioms use `next(t) ~= nil`; targeted ignores
+  for intentional test monkeypatches.
+- Tests: internal-id parsing regression; language-robust fallback expectation.
+- `PZ.version` / `mod.info` bumped to 1.3.4.
+
 ## 1.3.3
 
 ### Fixed

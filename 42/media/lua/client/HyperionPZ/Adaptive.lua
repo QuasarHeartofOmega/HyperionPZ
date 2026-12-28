@@ -14,8 +14,7 @@ local PZ = HyperionPZ
 -- pairs() is used all over this mod and is always present, so use it instead.
 local function tableNonEmpty(t)
     if type(t) ~= "table" then return false end
-    for _ in pairs(t) do return true end
-    return false
+    return next(t) ~= nil
 end
 
 -- ========================================================================

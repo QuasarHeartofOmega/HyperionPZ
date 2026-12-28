@@ -5,6 +5,7 @@
 -- before it could rebuild self.regions.
 local H = dofile("tests/harness.lua")
 local check, PZ = H.check, H.PZ
+local fallbackExpect = (PZ.uiLanguage() == "ru") and "Ультра-производительность" or "Ultra Performance"
 
 -- ---------------------------------------------------------------- file I/O
 -- The legacy getFileReader/getFileWriter globals are not stubbed: 1.2.3 must
@@ -35,17 +36,17 @@ check(txt == "Ультра-производительность", "PZ.t resolves
 -- does for a missing table entry): fall back to Strings.lua English.
 getText = function(key) return key end
 ok, txt = pcall(PZ.t, "preset_ultraperf")
-check(ok and txt == "Ultra Performance", "key-only getText() result still falls back")
+check(ok and txt == fallbackExpect, "key-only getText() result still falls back")
 
 -- ... and so does an empty result.
 getText = function() return "" end
 ok, txt = pcall(PZ.t, "preset_ultraperf")
-check(ok and txt == "Ultra Performance", "empty getText() result still falls back")
+check(ok and txt == fallbackExpect, "empty getText() result still falls back")
 
 -- With both globals gone the raw key is the only thing left.
 getText = nil
 ok, txt = pcall(PZ.t, "preset_ultraperf")
-check(ok and txt == "Ultra Performance", "PZ.t falls back when both are missing")
+check(ok and txt == fallbackExpect, "PZ.t falls back when both are missing")
 check(H.caught == caught, "PZ.t never invokes a nil engine function")
 getText = savedGetText
 getTextOrNull = savedGetTextOrNull
