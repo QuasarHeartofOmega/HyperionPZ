@@ -104,6 +104,8 @@ end
 check(state.engaged == true and state.stage == 2, "escalated to stage 2 after 20s low FPS")
 check(store.puddles == 1, "stage 2: puddles untouched (restart-coupled, no longer managed)")
 check(store.waterQuality == 2, "stage 2: water low")
+check(store.fogQuality == 2, "stage 2: fog legacy")
+check(PZ.getValue(PZ.settingsById.zoomLimit) == 125, "stage 2: far zoom clamped to 125")
 check(PZ.cfg.adaptiveStage == 2, "stage persisted")
 
 -- staged return: stage 2 -> stage 1 -> full restore
@@ -114,6 +116,8 @@ for t = 1022, 1026 do
 end
 check(state.stage == 1, "de-escalated to stage 1 after calm")
 check(store.waterQuality == 1, "stage 1 restores water toward user value")
+check(store.fogQuality == 1, "stage 1 restores fog toward user value")
+check(PZ.getValue(PZ.settingsById.zoomLimit) == 0, "zoom clamp released (limiter off)")
 PZ._adaptiveNowOverride = 1027
 PZ.adaptiveTick()
 check(state.engaged == false, "fully disengaged after calm streak")

@@ -633,6 +633,25 @@ function UI:render()
     self:drawText(cntTxt, LIST_X + 170, 62,
         cnt > 0 and C_GREEN.r or C_ORANGE.r, cnt > 0 and C_GREEN.g or C_ORANGE.g,
         cnt > 0 and C_GREEN.b or C_ORANGE.b, 1, small)
+    -- v1.7.0 benchmark control (header right)
+    local bx, by2, bw2, bh2 = w - 150, 56, 132, 22
+    local b = PZ.bench
+    if b and b.phase ~= "idle" and b.phase ~= "done" then
+        self:drawRect(bx, by2, bw2, bh2, 0.6, 0.2, 0.3, 0.4)
+        self:drawTextCentre(PZ.t("benchRunning"), bx + bw2 / 2, by2 + 5, 1, 1, 1, 1, small)
+    elseif b and b.phase == "done" then
+        self:drawRect(bx, by2, 62, bh2, 0.7, 0.2, 0.55, 0.3)
+        self:drawTextCentre(PZ.t("benchKeep"), bx + 31, by2 + 5, 1, 1, 1, 1, small)
+        self:addRegion(bx, by2, 62, bh2, "benchKeep")
+        self:drawRect(bx + 70, by2, 62, bh2, 0.7, 0.55, 0.3, 0.2)
+        self:drawTextCentre(PZ.t("benchRevert"), bx + 101, by2 + 5, 1, 1, 1, 1, small)
+        self:addRegion(bx + 70, by2, 62, bh2, "benchRevert")
+    else
+        local bHover = mx >= bx and mx <= bx + bw2 and my >= by2 and my <= by2 + bh2
+        self:drawRect(bx, by2, bw2, bh2, bHover and 0.6 or 0.3, 0.25, 0.4, 0.6)
+        self:drawTextCentre(PZ.t("bench"), bx + bw2 / 2, by2 + 5, 1, 1, 1, 1, small)
+        self:addRegion(bx, by2, bw2, bh2, "bench")
+    end
     self:drawText(PZ.t("restartNote") .. "   " .. PZ.t("expNote"), LIST_X, 78,
         C_ORANGE.r, C_ORANGE.g, C_ORANGE.b, 0.9, small)
 
@@ -666,7 +685,9 @@ function UI:render()
     self:drawRect(0, by, w, BOTTOM_H, 1, 0.08, 0.09, 0.12)
     self:drawRect(0, by, w, 1, 1, 0.22, 0.28, 0.36)
     local info = ""
-    if tip then
+    if PZ.bench and PZ.bench.phase == "done" and PZ.bench.report then
+        info = table.concat(PZ.bench.report, "\n")
+    elseif tip then
         info = tip
     elseif type(PZ.adaptiveStatusText) == "function" then
         local ok, v = pcall(PZ.adaptiveStatusText)
@@ -790,6 +811,18 @@ function UI:clickRegion(x, y, dir)
         self:setStatus(PZ.t("saved"))
     elseif r.kind == "restore" then
         PZ.restoreOriginals()
+        self:refreshVals()
+        self:setStatus(PZ.t("restored"))
+    elseif r.kind == "bench" then
+        local name = (PZ.cfg and PZ.cfg.preset) or "ultraperf"
+        if PZ.benchStart(name) then self:setStatus(PZ.t("benchHint")) end
+    elseif r.kind == "benchKeep" then
+        PZ.bench.phase = "idle" PZ.bench.report = nil
+        self:setStatus(PZ.t("saved"))
+    elseif r.kind == "benchRevert" then
+        local prev = PZ.bench.prevPreset
+        PZ.bench.phase = "idle" PZ.bench.report = nil
+        if prev and PZ.presets[prev] then PZ.applyPreset(prev) else PZ.restoreOriginals() end
         self:refreshVals()
         self:setStatus(PZ.t("restored"))
     end

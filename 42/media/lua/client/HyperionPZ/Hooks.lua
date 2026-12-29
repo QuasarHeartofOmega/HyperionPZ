@@ -145,6 +145,7 @@ local function notifyALife()
 end
 
 Events.OnGameBoot.Add(function()
+    if PZ.probeStaticWrites then PZ.probeStaticWrites() end
     if PZ.invalidateAvailability then PZ.invalidateAvailability() end
     PZ.ensureLoaded()
     -- v1.3.0: sync internal performance settings to their runtime state objects
@@ -153,7 +154,6 @@ Events.OnGameBoot.Add(function()
             if id == "entityCulling" then PZ.cullingState.enabled = (v == 1) end
             if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(v) or 40 end
             if id == "uiThrottle" then PZ.uiThrottleEnabled = (v == 1) end
-            if id == "preemptiveScaling" then PZ.preemptiveEnabled = (v == 1) end
         end
     end
     PZ.detectALife()
@@ -167,12 +167,6 @@ Events.OnGameStart.Add(function()
     -- restore values if the game was closed while adaptive mode was engaged
     if PZ.adaptiveRestoreInterrupted then PZ.adaptiveRestoreInterrupted() end
     PZ.applySaved()
-    -- v1.3.0: reset preemptive state on new game/session (pool cleared in place)
-    if PZ.preemptiveState then
-        PZ.preemptiveState.active = false
-        local saved = PZ.preemptiveState.savedBeforePreemptive
-        if saved ~= nil then for k in pairs(saved) do saved[k] = nil end end
-    end
     if PZ.hasALife then notifyALife() end
 end)
 
@@ -193,18 +187,11 @@ Events.OnTick.Add(function()
             PZ._lastFlushCheck = now
             if PZ.refreshSessionRefs then PZ.refreshSessionRefs() end
             PZ.flushDirty(false)
+            if PZ.benchTick then PZ.benchTick() end
         end
     end
     -- v1.3.0: experimental entity culling (timer-gated, pcall-protected internally)
     if PZ.entityCullingTick then pcall(PZ.entityCullingTick) end
-    -- v1.3.0: preemptive zone/weather scaling (once per second, not every tick)
-    if PZ.preemptiveDowngrade then
-        local now = os.time()
-        if now ~= (PZ._lastPreemptiveGate or 0) then
-            PZ._lastPreemptiveGate = now
-            pcall(PZ.preemptiveDowngrade)
-        end
-    end
 end)
 
 if Events.OnMainMenuEnter then

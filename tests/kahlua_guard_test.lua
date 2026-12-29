@@ -5,9 +5,10 @@
 -- before it could rebuild self.regions.
 local H = dofile("tests/harness.lua")
 local check, PZ = H.check, H.PZ
--- Build 42 mangles non-ASCII Lua string literals (cp & 0xFF), so the bundled
--- fallback in Strings.lua is ASCII English for every language.
-local fallbackExpect = "Ultra Performance"
+-- v1.7.0: Strings.lua is generated with \ddd UTF-8 byte escapes, so the
+-- bundled fallback follows the game language (Russian here) while the source
+-- stays pure ASCII.
+local fallbackExpect = "Ультра-производительность"
 
 -- ---------------------------------------------------------------- file I/O
 -- The legacy getFileReader/getFileWriter globals are not stubbed: 1.2.3 must

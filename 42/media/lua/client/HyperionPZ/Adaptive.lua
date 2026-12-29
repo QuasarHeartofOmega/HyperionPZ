@@ -18,36 +18,6 @@ local function tableNonEmpty(t)
     return false
 end
 
--- ========================================================================
--- v1.3.0: PREEMPTIVE SCALING (Solution 4) [E]
--- ========================================================================
--- Instead of waiting for FPS to actually drop, proactively downgrade settings
--- when the player enters a known "heavy" zone (e.g. city center) OR a weather
--- event is detected that precedes FPS degradation (thunderstorm/heavy rain).
--- Restores settings gradually when conditions normalize.
-PZ.preemptiveEnabled = false
-
-local preemptiveState = {
-    active = false,
-    zoneTriggered = false,
-    weatherTriggered = false,
-    -- pooled: allocated once, cleared in place on activation (zero-stutter)
-    savedBeforePreemptive = {},
-    lastTrigger = 0,
-    lastRestore = 0,
-    restoreQueue = {},
-    _disabled = false,
-}
-PZ.preemptiveState = preemptiveState
-
--- v1.5.0: retired. Hardcoded heavy zones never matched real B42 world coordinates,
--- and the weather trigger duplicated adaptive TARGETED while both machines wrote
--- the same settings without knowing about each other. Stub kept for Hooks/config.
-function PZ.preemptiveDowngrade()
-    PZ.preemptiveEnabled = false
-    preemptiveState.active = false
-end
-
 local HORDE_RADIUS = 35      -- tiles around the player (30-40 per design)
 local HORDE_COUNT = 30       -- zombies inside the radius = "horde nearby"
 local RAIN_LEVEL = 0.6
@@ -72,6 +42,7 @@ local MANAGED = {
     { id = "lightingFps",    cheap = 5, cost = function(v) return v end },
     { id = "puddlesQuality", cheap = 1, cost = function(v) return -v end },
     { id = "waterQuality",   cheap = 1, cost = function(v) return -v end, stage2 = 2 },
+    { id = "fogQuality",     cheap = 1, cost = function(v) return -v end, stage2 = 2 },
     { id = "corpseShadows",  cheap = 0, cost = function(v) return v end },
     { id = "windEffects",    cheap = 0, cost = function(v) return v end },
 }
@@ -80,6 +51,7 @@ local MANAGED = {
 local TARGETED = {
     r_storm = { id = "noLightning",   cheap = 1, cost = function(v) return -v end },
     r_rain  = { id = "precipitation", cheap = 2, cost = function(v) return -v end },
+    r_horde = { id = "bloodDecals",   cheap = 2, cost = function(v) return v end },
 }
 
 local state = {
@@ -187,8 +159,21 @@ end
 
 local function hordeNear()
     local player = PZ.playerRef()
+    if not player then return false end
+    -- Engine-maintained counters: zero scan cost. Semantics differ from the
+    -- radius scan (chasing / very close vs merely nearby); thresholds are ini-driven.
+    local stats = callIf(player, "getStats")
+    if stats then
+        local chasing = callIf(stats, "getNumChasingZombies")
+        local close = callIf(stats, "getNumVeryCloseZombies")
+        if type(chasing) == "number" or type(close) == "number" then
+            return (chasing or 0) >= cfgNum("adaptiveChasingCount", 10)
+                or (close or 0) >= cfgNum("adaptiveCloseCount", 20)
+        end
+    end
+    -- Fallback: radius scan (also catches non-aggro crowds).
     local cell = PZ.cellRef()
-    if not player or not cell then return false end
+    if not cell then return false end
     local list = callIf(cell, "getZombieList")
     if not list then return false end
     local px, py = player:getX(), player:getY()
@@ -340,6 +325,29 @@ local function applyTargeted(reasons)
     return changed
 end
 
+-- Stage 2 only: clamp far zoom. Runtime-safe (zoomLevelsChanged applies live).
+-- Stored in state.saved so disengage/persist/restoreInterrupted handle it.
+local function applyZoomClamp()
+    local def = PZ.settingsById.zoomLimit
+    if not def or not PZ.available(def) then return false end
+    local cur = PZ.getValue(def)
+    if cur == nil then return false end
+    if cur == 0 or cur > 125 then
+        if state.saved.zoomLimit == nil then state.saved.zoomLimit = cur end
+        return PZ.setValue(def, 125)
+    end
+    return false
+end
+
+local function releaseZoomClamp()
+    if state.saved.zoomLimit == nil then return false end
+    local def = PZ.settingsById.zoomLimit
+    local ok = false
+    if def and PZ.available(def) then ok = PZ.setValue(def, state.saved.zoomLimit) end
+    state.saved.zoomLimit = nil
+    return ok
+end
+
 function PZ.adaptiveEngage(reasons)
     if state.engaged then
         state.reasons = reasons or state.reasons
@@ -431,6 +439,7 @@ function PZ.adaptiveTick()
                 and now - state.lastStageSwitch >= STAGE_COOLDOWN then
                 state.stage = 2
                 applyManaged(2)
+                if applyZoomClamp() then PZ.saveOptions() end
                 state.lastStageSwitch = now
                 persist()
             end
@@ -442,6 +451,7 @@ function PZ.adaptiveTick()
                     and now - state.lastStageSwitch >= STAGE_COOLDOWN then
                     state.stage = 1
                     applyManaged(1)
+                    if releaseZoomClamp() then PZ.saveOptions() end
                     state.lastStageSwitch = now
                     state.fpsCalmStreak = 0
                     persist()
@@ -458,6 +468,20 @@ end
 -- as the restore target and re-apply the cheap value if it is still cheaper
 function PZ.onUserChanged(id, value)
     if not state.engaged then return end
+    if id == "zoomLimit" then
+        if state.stage == 2 then
+            state.saved.zoomLimit = value
+            if value == 0 or value > 125 then
+                local def = PZ.settingsById.zoomLimit
+                if def and PZ.available(def) then
+                    PZ.setValue(def, 125)
+                    PZ.saveOptions()
+                end
+            end
+            persist()
+        end
+        return
+    end
     for _, m in ipairs(MANAGED) do
         if m.id == id then
             state.saved[id] = value

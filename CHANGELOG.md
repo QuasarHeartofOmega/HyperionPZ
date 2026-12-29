@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.7.0
+
+### Fixed
+- **Russian UI showed English even with the game in Russian.** Since 1.4.3 the bundled
+  fallback was `PZ.L.ru = PZ.L.en` (ASCII alias), so whenever the engine did not load the
+  mod's JSON translations every label fell back to English. Strings.lua is now GENERATED
+  from the Translate JSON (tools/gen_strings.lua) with RU values as \ddd UTF-8 byte
+  escapes: source stays pure ASCII (1.4.3 rule), runtime strings are real Russian.
+  Language probe also accepts "ru" exactly.
+- **EMA FPS window used os.time (1 s granularity)**, so the 0.5 s window actually sampled
+  once per second. Now on the millisecond clock: true 500 ms window.
+  PZ._fpsClockOverride removed; tests use PZ._frameClockOverride (ms).
+- **Metadata count drift**: mod.info/workshop.txt said 38 settings. A drift-guard test
+  parses mod.info and compares with #PZ.settings (now 39).
+
+### Added
+- **Adaptive stage 2 clamps far zoom to 125%.** Runtime-safe (zoomLevelsChanged applies
+  live). Rides the existing adaptiveSaved snapshot: restored on de-escalation, disengage
+  and interrupted-session restore; manual user changes during stage 2 update the restore
+  target. Far zoom multiplies rendered tiles - the strongest safe lever adaptive had left.
+- **Engine-stats horde trigger.** getNumChasingZombies() >= 10 (adaptiveChasingCount) or
+  getNumVeryCloseZombies() >= 20 (adaptiveCloseCount) replaces the per-second O(N) zombie
+  scan on the fast path; radius scan kept as fallback.
+- **New roof hiding option** (PerformanceSettings), disabled in ultraperf/perf presets.
+- **fogQuality managed by adaptive** (stage 1 medium, stage 2 legacy); **bloodDecals
+  targeted on horde** (20%, restored after 3 calm checks).
+- **Benchmark mode.** Header button: 20 s baseline -> apply preset -> 5 s settle -> 20 s
+  measure -> p50/p95/p99/1% low before/after report in the info bar and in
+  Zomboid/mod_storage/HyperionPZ/HyperionPZ_bench.log. Keep / Revert after the run.
+- **Animation LOD group [E]** (baseStaticAnimFramerate, animationSkip, interpolateAnims)
+  via public static fields, gated by a boot-time write probe (PZ.probeStaticWrites):
+  rows are unavailable when the engine blocks static writes. Opt-in, restart-flagged,
+  never in presets. docs/probe_statics.lua gives a per-field in-game report.
+- tests/v170_test.lua; tools/gen_strings.lua.
+
+### Removed
+- **preemptiveScaling leftovers** (retired in 1.5.0): settings entry, internal default,
+  preset keys, Hooks gates, Adaptive stub/state, translation keys.
+
+### Changed
+- README synced (adaptive stages, zoom, metric, bench, LOD, RU note, 39 settings).
+  CI runs framestats_test and v170_test.
+
 ## 1.5.1
 
 ### Fixed

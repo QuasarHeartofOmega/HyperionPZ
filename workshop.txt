@@ -1,6 +1,6 @@
 version=1
 id=
 title=HyperionPZ - FPS Optimizer (B42)
-description=Performance optimizer for weak PCs and laptops (Build 42.x). 5 presets, 38 settings with RU/EN tooltips, two-stage adaptive mode (storms, horde nearby, rain, driving, low FPS) with staged restore, live FPS/frametime meter, preset diff preview, per-row reset, auto-apply and one-click restore. Open via main menu button or F8. Language follows the game language.
+description=Performance optimizer for weak PCs and laptops (Build 42.x). 5 presets, 39 settings with RU/EN tooltips, two-stage adaptive mode (storms, horde nearby, rain, driving, low FPS) with staged restore, live FPS/frametime meter, preset diff preview, per-row reset, auto-apply and one-click restore. Open via main menu button or F8. Language follows the game language.
 tags=Build 42;Misc;Performance
 visibility=public

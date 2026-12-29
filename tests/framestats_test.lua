@@ -10,7 +10,6 @@ Events = { OnPreUIDraw = { Add = function(f) drawFn = f end } }
 
 local ms = 1000
 HyperionPZ._frameClockOverride = function() return ms end
-HyperionPZ._fpsClockOverride = function() return ms / 1000 end
 
 dofile("42/media/lua/client/HyperionPZ/FpsMeter.lua")
 check(type(drawFn) == "function", "OnPreUIDraw hook registered")

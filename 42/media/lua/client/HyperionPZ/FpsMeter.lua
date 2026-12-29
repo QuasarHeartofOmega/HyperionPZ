@@ -1,15 +1,16 @@
--- HyperionPZ: measured FPS (EMA, legacy) + frame-time percentiles (histogram).
+-- HyperionPZ: measured FPS (EMA) + frame-time percentiles (histogram).
 -- getPerformance():getFramerate() is the CAP, not measured FPS, so we count frames.
+-- v1.7.0: the EMA window uses the millisecond clock (getTimestamp). os.time has
+-- 1 s granularity, so the old 0.5 s window actually sampled once per second.
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
--- ---------------- legacy EMA (unchanged semantics, seconds) ----------------
+-- ---------------- EMA (ms clock, 500 ms window) ----------------
 local frames = 0
 local windowStart = 0
 local ema = nil
 local ALPHA = 0.2
-local defaultClock = os.time
-local WINDOW = 0.5
+local WINDOW_MS = 500
 
 -- ---------------- frame-time histogram (milliseconds) ----------------
 -- Fixed 1 ms buckets: O(1) per frame, O(NB) once per second, zero allocation.
@@ -75,20 +76,18 @@ end
 
 local function onPreUIDraw()
     frames = frames + 1
-    local clock = PZ._fpsClockOverride or defaultClock
-    local now = clock()
-    if windowStart == 0 then windowStart = now end
-    local dt = now - windowStart
-    if dt >= WINDOW then
-        local fps = frames / dt
+    local t = nowMs()
+    if windowStart == 0 then windowStart = t end
+    local dt = t - windowStart
+    if dt >= WINDOW_MS then
+        local fps = frames * 1000 / dt
         frames = 0
-        windowStart = now
+        windowStart = t
         if ema == nil then ema = fps else ema = ema + ALPHA * (fps - ema) end
         PZ._measuredFPS = ema
         PZ._measuredFrameMs = 1000 / math.max(ema, 0.1)
     end
 
-    local t = nowMs()
     if lastMs == 0 then lastMs = t lastReport = t return end
     local d = t - lastMs
     lastMs = t
@@ -108,3 +107,14 @@ end
 function PZ.getMeasuredFPS() return PZ._measuredFPS end
 function PZ.getMeasuredFrameTime() return PZ._measuredFrameMs end
 function PZ.getFrameStats() return PZ._frameStats end
+
+-- v1.7.0: clear the histogram between benchmark phases. The stats table is
+-- reused in place; callers must copy fields before keeping a snapshot.
+function PZ.resetFrameStats()
+    for i = 1, NB do hist[i] = 0 end
+    n, worst = 0, 0
+    lastMs = 0
+    stats.p50ms = 0 stats.p95ms = 0 stats.p99ms = 0
+    stats.low1 = 0 stats.worstMs = 0 stats.samples = 0
+    PZ._frameStats = stats
+end

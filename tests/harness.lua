@@ -34,7 +34,7 @@ H.store = {
     lightingFps = 15, skybox = 1, reflections = true, fogQuality = 0,
     corpseShadows = true, bloodDecals = 10, noLightning = false,
     waterQuality = 0, puddles = 0, puddlesQuality = 0, precipitation = 1,
-    windEffects = true, doorEffects = true, containerOutline = true, items3d = true,
+    windEffects = true, doorEffects = true, containerOutline = true, items3d = true, newRoofHiding = true,
     tieredUpdates = true, ragdolls = 20, physicsHit = true,
     compression = true, maxTex = 1, maxVehTex = 2,
     mipmaps = true, simpleClothing = 1, simpleWeapon = false, highResPlacedItems = true,
@@ -274,7 +274,7 @@ end
 H.PZ = HyperionPZ
 
 for _, def in ipairs(H.PZ.settings) do
-    if def.kind ~= "zoom" then
+    if def.kind ~= "zoom" and def.get then
         local obj = (def.src == "perf") and perf or core
         obj[def.get] = function(self) return store[def.id] end
         obj[def.set] = function(self, v) store[def.id] = v end

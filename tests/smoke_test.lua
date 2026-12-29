@@ -6,8 +6,8 @@ PZ.ensureLoaded()
 check(PZ.getLang() == "ru", "language auto-detected as ru")
 check(PZ.t("preset_ultraperf") == "Ультра-производительность", "RU strings resolve via getText")
 check(#keyBinding == 1 and keyBinding[1].key == 66, "F8 keybinding registered once")
-check(#PZ.settings == 36, "36 settings defined")
-check(PZ.availableCount() == 36, "all 36 settings available via pcall probe")
+check(#PZ.settings == 39, "39 settings defined")
+check(PZ.availableCount() == 36, "36 of 39 settings available (3 LOD rows gated off)")
 
 -- preset apply
 local applied, restart = PZ.applyPreset("ultraperf")
@@ -173,8 +173,8 @@ PZ._resetAccessorCaches()
 
 -- FpsMeter via OnPreUIDraw + EMA
 local t = 0
-PZ._fpsClockOverride = function() return t end
-for i = 1, 30 do t = t + 0.02; H.fire("OnPreUIDraw") end
+PZ._frameClockOverride = function() return t end
+for i = 1, 30 do t = t + 20; H.fire("OnPreUIDraw") end
 check(PZ.getMeasuredFPS() ~= nil and PZ.getMeasuredFPS() > 0, "FpsMeter measures FPS via OnPreUIDraw")
 check(PZ.getMeasuredFrameTime() ~= nil, "FpsMeter frametime available")
 

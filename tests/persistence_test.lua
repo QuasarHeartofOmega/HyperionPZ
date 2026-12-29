@@ -58,4 +58,14 @@ PZ.cfg = nil
 PZ.ensureLoaded()
 H.check(PZ.cfg.adaptiveFpsMetric == "low1", "invalid adaptiveFpsMetric falls back to low1")
 
+-- v1.7.0: stats-horde thresholds roundtrip
+PZ.cfg.adaptiveChasingCount = 12
+PZ.cfg.adaptiveCloseCount = 25
+PZ._cfgDirty = true
+PZ.saveConfig(true)
+PZ.cfg = nil
+PZ.ensureLoaded()
+H.check(PZ.cfg.adaptiveChasingCount == 12, "adaptiveChasingCount survives save/load")
+H.check(PZ.cfg.adaptiveCloseCount == 25, "adaptiveCloseCount survives save/load")
+
 H.finish()

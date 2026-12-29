@@ -5,7 +5,7 @@ local check, PZ = H.check, H.PZ
 -- settings structure
 local groups = {}
 for _, g in ipairs(PZ.groups) do groups[g] = true end
-check(#PZ.settings == 36, "36 settings")
+check(#PZ.settings == 39, "39 settings")
 for _, def in ipairs(PZ.settings) do
     check(groups[def.group] == true, "valid group for " .. def.id)
     check(PZ.settingsById[def.id] == def, "settingsById has " .. def.id)
@@ -19,13 +19,20 @@ for _, name in ipairs(PZ.presetOrder) do
     local preset = PZ.presets[name]
     for _, def in ipairs(PZ.settings) do
         local v = preset[def.id]
-        check(v ~= nil, name .. " defines " .. def.id)
-        if def.kind == "bool" then
-            check(v == 0 or v == 1, name .. "." .. def.id .. " is bool 0/1")
+        if def.src == "lod" then
+            -- v1.7.0: animation LOD is opt-in only, never in presets
+            check(v == nil, name .. " keeps opt-in " .. def.id .. " out of presets")
+        elseif def.id == "newRoofHiding" and name ~= "ultraperf" and name ~= "perf" then
+            check(v == nil, name .. " leaves newRoofHiding at the user value")
         else
-            local found = false
-            for _, allowed in ipairs(def.values) do if allowed == v then found = true end end
-            check(found, name .. "." .. def.id .. " value allowed")
+            check(v ~= nil, name .. " defines " .. def.id)
+            if def.kind == "bool" then
+                check(v == 0 or v == 1, name .. "." .. def.id .. " is bool 0/1")
+            else
+                local found = false
+                for _, allowed in ipairs(def.values) do if allowed == v then found = true end end
+                check(found, name .. "." .. def.id .. " value allowed")
+            end
         end
     end
 end
@@ -39,7 +46,8 @@ local extra = { "title","subtitle","presets","settings","restore","autoApply","a
     "saved","on","off","scrollHint","r_storm","r_horde","r_rain","r_fog","r_drive","r_fps",
     "high","medium","low","lowest","legacy","all","groundRuts","groundOnly","noPuddles",
     "always","outdoors","never","staticSky","zombiesOnly","playersZombies",
-    "blurDesat","blurOnly","desatOnly","noEffect" }
+    "blurDesat","blurOnly","desatOnly","noEffect",
+    "bench","benchRunning","benchKeep","benchRevert","benchHint" }
 local function hasKey(lang, key)
     return H.trans[lang]["IGUI_HyperionPZ_" .. key] ~= nil
 end
@@ -140,11 +148,11 @@ for _, pair in ipairs({ { "RU", IG_UI_RU }, { "EN", IG_UI_EN } }) do
     for k in pairs(H.trans[lang]) do
         if txt[k] == nil then bad = bad + 1 end
     end
-    check(n == 154 and bad == 0, lang .. " .json matches .txt (" .. n .. " keys, " .. bad .. " diffs)")
+    check(n == 166 and bad == 0, lang .. " .json matches .txt (" .. n .. " keys, " .. bad .. " diffs)")
 end
 check(hasNonAscii(readFile("42/media/lua/shared/Translate/RU/IG_UI_RU.json")), "RU json contains Cyrillic")
 check(not hasNonAscii(readFile("42/media/lua/shared/Translate/EN/IG_UI_EN.json")), "EN json is ASCII")
-check(PZ.L.ru == PZ.L.en, "ru fallback aliases the ASCII en table")
+check(PZ.L.ru ~= PZ.L.en, "ru fallback is real Russian (v1.7.0), not an en alias")
 
 -- diff helper
 check(type(PZ.presetDiff("ultraperf")) == "table", "presetDiff returns table")

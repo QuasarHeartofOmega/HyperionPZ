@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.5.1"
+PZ.version = "1.7.0"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -41,7 +41,7 @@ local PUD_NONE = const("iPerfPuddles_None", 3)
 -- src: "core" = getCore(), "perf" = getPerformance()
 -- restart: change only takes effect after game restart
 -- restartFrom: restart only needed when moving away from that value
-PZ.groups = { "lighting", "world", "zombies", "textures", "system", "performance" }
+PZ.groups = { "lighting", "world", "zombies", "textures", "system", "performance", "animations" }
 
 PZ.settings = {
     { id = "lightingFps", group = "lighting", kind = "int", src = "perf",
@@ -89,6 +89,8 @@ PZ.settings = {
       get = "getOptionDoContainerOutline", set = "setOptionDoContainerOutline" },
     { id = "items3d", group = "world", kind = "bool",
       get = "isOption3DGroundItem", set = "setOption3DGroundItem" },
+    { id = "newRoofHiding", group = "world", kind = "bool", src = "perf",
+      get = "getNewRoofHiding", set = "setNewRoofHiding" },
 
     { id = "tieredUpdates", group = "zombies", kind = "bool",
       get = "getOptionTieredZombieUpdates", set = "setOptionTieredZombieUpdates" },
@@ -140,12 +142,19 @@ PZ.settings = {
       get = "getInternal", set = "setInternal" },
     { id = "uiThrottle", group = "performance", kind = "bool", src = "internal",
       get = "getInternal", set = "setInternal" },
-    { id = "preemptiveScaling", group = "performance", kind = "bool", src = "internal", experimental = true,
-      get = "getInternal", set = "setInternal" },
     { id = "cullDistance", group = "performance", kind = "int", src = "internal", experimental = true,
       get = "getInternal", set = "setInternal",
       values = { 25, 30, 35, 40, 50, 60 },
       labels = { "25", "30", "35", "40", "50", "60" } },
+    -- v1.7.0: animation LOD via public static fields of PerformanceSettings.
+    -- Experimental, opt-in, restart-flagged until live reads are proven in game.
+    -- Availability is gated by the boot-time write probe (PZ.probeStaticWrites).
+    { id = "animFramerate", group = "animations", kind = "int", src = "lod", restart = true, experimental = true,
+      field = "baseStaticAnimFramerate", values = { 5, 10, 15, 20, 30 }, labels = { "5", "10", "15", "20", "30" } },
+    { id = "animSkip", group = "animations", kind = "int", src = "lod", restart = true, experimental = true,
+      field = "animationSkip", values = { 0, 1, 2, 3 }, labels = { "0", "1", "2", "3" } },
+    { id = "animInterp", group = "animations", kind = "bool", src = "lod", restart = true, experimental = true,
+      field = "interpolateAnims" },
 }
 
 local TEX_PX = { [1] = 256, [2] = 512, [3] = 1024, [4] = 2048 }
@@ -161,23 +170,23 @@ PZ.presets = {
         lightingFps = 5, skybox = SKY_STATIC, reflections = 0, fogQuality = 2,
         corpseShadows = 0, bloodDecals = 2, noLightning = 1,
         waterQuality = 2, puddles = PUD_NONE, puddlesQuality = 2, precipitation = 2,
-        windEffects = 0, doorEffects = 0, containerOutline = 1, items3d = 0,
+        windEffects = 0, doorEffects = 0, containerOutline = 1, items3d = 0, newRoofHiding = 0,
         tieredUpdates = 1, ragdolls = 5, physicsHit = 0,
         compression = 1, maxTex = 512, maxVehTex = 256,
         mipmaps = 1, simpleClothing = 3, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 4,
-        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
     },
     perf = {
         lightingFps = 10, skybox = SKY_STATIC, reflections = 0, fogQuality = 1,
         corpseShadows = 0, bloodDecals = 4, noLightning = 1,
         waterQuality = 1, puddles = PUD_GROUND, puddlesQuality = 2, precipitation = 2,
-        windEffects = 0, doorEffects = 1, containerOutline = 1, items3d = 0,
+        windEffects = 0, doorEffects = 1, containerOutline = 1, items3d = 0, newRoofHiding = 0,
         tieredUpdates = 1, ragdolls = 10, physicsHit = 0,
         compression = 1, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 2, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 4,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
     },
     balance = {
         lightingFps = 15, skybox = SKY_MEDIUM, reflections = 0, fogQuality = 1,
@@ -188,7 +197,7 @@ PZ.presets = {
         compression = 1, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
     },
     quality = {
         lightingFps = 20, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -199,7 +208,7 @@ PZ.presets = {
         compression = 1, maxTex = 1024, maxVehTex = 1024,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
     },
     ultraquality = {
         lightingFps = 30, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -210,7 +219,7 @@ PZ.presets = {
         compression = 1, maxTex = 2048, maxVehTex = 2048,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
+        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
     },
 }
 
@@ -221,7 +230,6 @@ PZ.pendingRestart = {}
 PZ.internalDefaults = {
     entityCulling = 0,
     uiThrottle = 1,
-    preemptiveScaling = 0,
     cullDistance = 40,
 }
 
@@ -243,7 +251,6 @@ function PZ:setInternal(id, value)
     if id == "entityCulling" then PZ.cullingState.enabled = (value == 1); PZ.cullingState._disabled = false end
     if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(value) or 40 end
     if id == "uiThrottle" then PZ.uiThrottleEnabled = (value == 1) end
-    if id == "preemptiveScaling" then PZ.preemptiveEnabled = (value == 1) end
     return true
 end
 
@@ -327,6 +334,12 @@ local function warnOnce(key, msg)
 end
 
 local _langDetect = nil
+PZ._lodClass = nil
+PZ._staticWriteOk = false
+
+local function isRussian(lv)
+    return lv == "ru" or string.find(lv, "russian", 1, true) ~= nil
+end
 
 -- Test hook (harness swaps engine globals between scenarios): drop the
 -- singleton caches so the next access re-resolves them.
@@ -346,7 +359,7 @@ function PZ.detectLang()
         local m = core.getOptionLanguageName
         if m ~= nil then
             local ok, name = pcall(m, core)
-            if ok and type(name) == "string" and string.find(string.lower(name), "russian") then
+            if ok and type(name) == "string" and isRussian(string.lower(name)) then
                 lang = "ru"
             end
         end
@@ -388,7 +401,7 @@ function PZ.uiLanguage()
                 local ok2, v = pcall(m, core)
                 if ok2 and type(v) == "string" and v ~= "" then
                     local lv = string.lower(v)
-                    if string.find(lv, "russian") then
+                    if isRussian(lv) then
                         lang = "ru"
                     else
                         lang = string.sub(lv, 1, 2)
@@ -452,6 +465,9 @@ end
 -- game runs. Probe once per generation instead of once per setting per frame.
 -- Index the member BEFORE calling it (Kahlua2 nil-call guard, unchanged).
 function PZ.available(def)
+    if def.src == "lod" then
+        return PZ._staticWriteOk == true and PZ._lodClass ~= nil and PZ._lodClass[def.field] ~= nil
+    end
     if not def.get then return false end
     if def.src == "internal" then return true end
     local c = _availCache[def.id]
@@ -554,6 +570,13 @@ end
 
 function PZ.getValue(def)
     if def.kind == "zoom" then return PZ.getZoomLimit() end
+    if def.src == "lod" then
+        if not PZ.available(def) then return nil end
+        local v = PZ._lodClass[def.field]
+        if def.kind == "bool" then return (v == true or v == 1) and 1 or 0 end
+        if type(v) ~= "number" then return nil end
+        return math.floor(v + 0.5)
+    end
     if def.src == "internal" then
         PZ.ensureLoaded()
         local v = PZ.cfg.internal and PZ.cfg.internal[def.id] or PZ.internalDefaults[def.id] or 0
@@ -590,6 +613,22 @@ function PZ.setValue(def, value)
         local ok = PZ.setZoomLimit(value)
         if ok then PZ._optsDirty = true end
         return ok
+    end
+    if def.src == "lod" then
+        if not PZ.available(def) then return false end
+        local arg = value
+        if def.kind == "bool" then
+            arg = (value == 1)
+        else
+            arg = tonumber(value)
+            if arg == nil then return false end
+        end
+        local ok = pcall(function() PZ._lodClass[def.field] = arg end)
+        if not ok then return false end
+        local back = PZ.getValue(def)
+        if back ~= nil and back ~= value then return false end
+        PZ._optsDirty = true
+        return true
     end
     if def.src == "internal" then
         return PZ:setInternal(def.id, value)
@@ -761,6 +800,7 @@ function PZ.ensureLoaded()
         adaptiveFpsFactor = 0.7, adaptiveFpsUncapped = 60,
         adaptiveEscalateAfter = 20,
         adaptiveFpsMetric = "low1",
+        adaptiveChasingCount = 10, adaptiveCloseCount = 20,
     }
     local reader = PZ.configReader()
     if not reader then return end
@@ -794,6 +834,10 @@ function PZ.ensureLoaded()
                 PZ.cfg.adaptiveEscalateAfter = tonumber(v) or 20
             elseif k == "adaptiveFpsMetric" then
                 if v == "avg" or v == "p95" or v == "low1" then PZ.cfg.adaptiveFpsMetric = v end
+            elseif k == "adaptiveChasingCount" then
+                PZ.cfg.adaptiveChasingCount = tonumber(v) or 10
+            elseif k == "adaptiveCloseCount" then
+                PZ.cfg.adaptiveCloseCount = tonumber(v) or 20
             elseif k == "zoomOrig1x" then
                 PZ.cfg.zoomOrig1x = v
             elseif k == "zoomOrig2x" then
@@ -841,6 +885,8 @@ function PZ.saveConfig(force)
     w("adaptiveFpsUncapped=" .. tostring(PZ.cfg.adaptiveFpsUncapped or 60) .. "\n")
     w("adaptiveEscalateAfter=" .. tostring(PZ.cfg.adaptiveEscalateAfter or 20) .. "\n")
     w("adaptiveFpsMetric=" .. tostring(PZ.cfg.adaptiveFpsMetric or "low1") .. "\n")
+    w("adaptiveChasingCount=" .. tostring(PZ.cfg.adaptiveChasingCount or 10) .. "\n")
+    w("adaptiveCloseCount=" .. tostring(PZ.cfg.adaptiveCloseCount or 20) .. "\n")
     if PZ.cfg.zoomOrig1x then
         w("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
         w("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
@@ -1316,4 +1362,135 @@ function PZ.entityCullingTick()
     elseif debug then
         PZ.debugLog("entityCullingTick", PZ.debugNow() - t0)
     end
+end
+
+-- ========================================================================
+-- v1.7.0: preset benchmark. baseline 20s -> apply -> settle 5s -> measure 20s
+-- -> report. Driven by the OnTick 1 Hz gate. Stats table is reused in place,
+-- so snapshots copy fields. Report goes to ModStorage appender + UI info bar.
+-- ========================================================================
+PZ.bench = { phase = "idle", t0 = 0, preset = nil, prevPreset = nil, before = nil, after = nil, report = nil }
+local BENCH_BASELINE = 20
+local BENCH_SETTLE = 5
+local BENCH_MEASURE = 20
+
+local function copyStats(s)
+    if not s then return nil end
+    return { p50ms = s.p50ms, p95ms = s.p95ms, p99ms = s.p99ms,
+             low1 = s.low1, worstMs = s.worstMs, samples = s.samples }
+end
+
+function PZ.benchStart(name)
+    if PZ.bench.phase ~= "idle" then return false end
+    if not PZ.presets[name] then return false end
+    PZ.bench.phase = "baseline"
+    PZ.bench.t0 = os.time()
+    PZ.bench.preset = name
+    PZ.bench.prevPreset = PZ.cfg and PZ.cfg.preset or nil
+    PZ.bench.before = nil
+    PZ.bench.after = nil
+    PZ.bench.report = nil
+    if PZ.resetFrameStats then PZ.resetFrameStats() end
+    return true
+end
+
+local function cmVal(cm, name)
+    local m = cm[name]
+    if m == nil then return nil end
+    local ok, v = pcall(m, cm)
+    if ok then return v end
+    return nil
+end
+
+function PZ.benchReport()
+    local b = PZ.bench
+    local lines = {}
+    local function fmt(tag, s)
+        if not s then return tag .. ": no samples" end
+        return string.format("%s: p50 %dms p95 %dms p99 %dms 1%%low %.1f worst %dms n=%d",
+            tag, s.p50ms, s.p95ms, s.p99ms, s.low1, s.worstMs, s.samples)
+    end
+    lines[#lines + 1] = "preset=" .. tostring(b.preset)
+    lines[#lines + 1] = fmt("before", b.before)
+    lines[#lines + 1] = fmt("after ", b.after)
+    if b.before and b.after and b.before.p95ms > 0 and b.after.p95ms > 0 then
+        lines[#lines + 1] = string.format("p95 delta: %+.1f%%",
+            (b.after.p95ms - b.before.p95ms) * 100 / b.before.p95ms)
+    end
+    if type(getClimateManager) == "function" then
+        local okC, cm = pcall(getClimateManager)
+        if okC and cm ~= nil then
+            lines[#lines + 1] = string.format("climate: storm=%s rain=%s fog=%s",
+                tostring(cmVal(cm, "getIsThunderStorming")),
+                tostring(cmVal(cm, "getPrecipitationIntensity")),
+                tostring(cmVal(cm, "getFogIntensity")))
+        end
+    end
+    return lines
+end
+
+function PZ.benchWriteLog(lines)
+    local st = modStorage()
+    if st == nil or st.appender == nil then return end
+    local ok, w = pcall(st.appender, st, "HyperionPZ_bench.log")
+    if not ok or w == nil or w.write == nil then return end
+    local stamp = tostring(os.time())
+    if type(os.date) == "function" then
+        local okD, d = pcall(os.date, "%Y-%m-%d %H:%M:%S")
+        if okD and type(d) == "string" then stamp = d end
+    end
+    pcall(w.write, w, "-- " .. stamp .. "\n")
+    for _, l in ipairs(lines) do pcall(w.write, w, l .. "\n") end
+    if w.close ~= nil then pcall(w.close, w) end
+end
+
+function PZ.benchTick()
+    local b = PZ.bench
+    if b.phase == "idle" then return end
+    local now = os.time()
+    if b.phase == "baseline" and now - b.t0 >= BENCH_BASELINE then
+        b.before = copyStats(PZ.getFrameStats and PZ.getFrameStats())
+        PZ.applyPreset(b.preset)
+        if PZ.resetFrameStats then PZ.resetFrameStats() end
+        b.phase = "settle" b.t0 = now
+    elseif b.phase == "settle" and now - b.t0 >= BENCH_SETTLE then
+        if PZ.resetFrameStats then PZ.resetFrameStats() end
+        b.phase = "measure" b.t0 = now
+    elseif b.phase == "measure" and now - b.t0 >= BENCH_MEASURE then
+        b.after = copyStats(PZ.getFrameStats and PZ.getFrameStats())
+        b.phase = "done"
+        b.report = PZ.benchReport()
+        PZ.benchWriteLog(b.report)
+    end
+end
+
+-- ========================================================================
+-- v1.7.0: boot-time probe. Can Kahlua2 WRITE public static fields?
+-- Reads are proven (Core constants). Writes are not. Probe one field, restore
+-- it always. If writes are silent no-ops or throw, LOD rows stay unavailable.
+-- ========================================================================
+function PZ.probeStaticWrites()
+    PZ._staticWriteOk = false
+    PZ._lodClass = nil
+    if type(require) ~= "function" then return end
+    local ok, cls = pcall(require, "zombie/core/PerformanceSettings")
+    if not ok or cls == nil then
+        ok, cls = pcall(require, "zombie.core.PerformanceSettings")
+    end
+    if not ok or cls == nil then
+        print("[HyperionPZ] LOD probe: PerformanceSettings class not reachable")
+        return
+    end
+    PZ._lodClass = cls
+    local f = "baseStaticAnimFramerate"
+    local before = cls[f]
+    if type(before) ~= "number" then
+        print("[HyperionPZ] LOD probe: field unreadable (" .. type(before) .. ")")
+        return
+    end
+    local okW = pcall(function() cls[f] = before + 1 end)
+    local after = cls[f]
+    pcall(function() cls[f] = before end)
+    PZ._staticWriteOk = okW and after ~= before
+    print("[HyperionPZ] LOD probe: static writes " .. (PZ._staticWriteOk and "OK" or "BLOCKED"))
 end
