@@ -129,6 +129,14 @@ PZ.closeUI()
 H.fire("OnKeyPressed", 66)
 check(PZ.ui and PZ.ui:getIsVisible(), "F8 hotkey opens UI")
 
+-- v1.5.1: MP fallback - named binding unregistered (getKey -> 0), raw F8 still works
+PZ.closeUI()
+local savedGetKey = H.core.getKey
+H.core.getKey = function() return 0 end
+H.fire("OnKeyPressed", 66)
+check(PZ.ui and PZ.ui:getIsVisible(), "F8 fallback opens UI when named binding unregistered")
+H.core.getKey = savedGetKey
+
 -- MainScreen button: no duplicates
 local ms = setmetatable({}, { __index = MainScreen })
 MainScreen.create(ms)

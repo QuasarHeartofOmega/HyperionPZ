@@ -17,7 +17,13 @@ end
 if Events and Events.OnKeyPressed then
     Events.OnKeyPressed.Add(function(key)
         local ok, bound = pcall(function() return getCore():getKey(PZ.keyName) end)
-        if ok and bound and bound ~= 0 and key == bound then
+        -- MP: mods load after the key system is initialized, so the named binding
+        -- can be unregistered (getKey returns 0) and F8 was silently ignored.
+        -- Fall back to the default F8 code; a registered rebinding still wins.
+        if not ok or bound == nil or bound == 0 then
+            bound = Keyboard and Keyboard.KEY_F8 or 66
+        end
+        if bound and bound ~= 0 and key == bound then
             local ok2, err = pcall(function() PZ.toggleUI() end)
             if not ok2 then
                 print("[HyperionPZ] UI error: " .. tostring(err))

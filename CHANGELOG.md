@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.1
+
+### Fixed
+- **F8 did nothing on multiplayer servers.** The hotkey handler only matched the named
+  binding via `getCore():getKey("HyperionPZ")`. In MP, mods load after the key system is
+  initialized, so the binding can be unregistered (`getKey` returns 0) and F8 was silently
+  ignored. The handler now falls back to the default F8 key code when the named binding is
+  unavailable; a registered rebinding still takes priority. Note: the mod must still be in
+  the server's mod list (`Mods=` + `WorkshopItems=`) to load in MP at all.
+
 ## 1.5.0
 
 ### Fixed
