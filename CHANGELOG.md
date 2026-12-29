@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.3
+
+### Fixed
+- **Russian UI showed garbage on Build 42.23** (`?B8<870B>@ ?@>872>485L=AB8`). The engine's
+  Translator only reads `media/lua/shared/Translate/<LANG>/IG_UI_<LANG>.json`; the legacy
+  `.txt` tables are ignored, so `getText()` returned raw keys and every label fell back to
+  `Strings.lua`, where Build 42's Lua compiler turns each non-ASCII character of a string
+  literal into its low byte (`cp & 0xFF`). Added `IG_UI_RU.json` / `IG_UI_EN.json` (same 154
+  keys; the `.txt` copies stay in sync for older 42.x builds) and removed the Cyrillic `ru`
+  table from `Strings.lua` - the fallback is now ASCII English for every language (`PZ.L.ru`
+  aliases `PZ.L.en`, so `uiLanguage()` still reports Russian).
+
 ## 1.4.2
 
 ### Fixed

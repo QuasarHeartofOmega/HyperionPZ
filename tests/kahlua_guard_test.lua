@@ -5,7 +5,9 @@
 -- before it could rebuild self.regions.
 local H = dofile("tests/harness.lua")
 local check, PZ = H.check, H.PZ
-local fallbackExpect = (PZ.uiLanguage() == "ru") and "Ультра-производительность" or "Ultra Performance"
+-- Build 42 mangles non-ASCII Lua string literals (cp & 0xFF), so the bundled
+-- fallback in Strings.lua is ASCII English for every language.
+local fallbackExpect = "Ultra Performance"
 
 -- ---------------------------------------------------------------- file I/O
 -- The legacy getFileReader/getFileWriter globals are not stubbed: 1.2.3 must

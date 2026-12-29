@@ -76,7 +76,9 @@ Lua-мод, который выжимает максимум FPS из слабы
         FpsMeter.lua  -- счётчик кадров OnPreUIDraw + EMA
         Hooks.lua     -- кнопка меню, F8, автоприменение, restoreInterrupted
         Strings.lua   -- ASCII EN fallback
-      media/lua/shared/Translate/RU/IG_UI_RU.txt
+      media/lua/shared/Translate/RU/IG_UI_RU.json  -- таблицы перевода (Build 42.23 читает только .json)
+      media/lua/shared/Translate/EN/IG_UI_EN.json
+      media/lua/shared/Translate/RU/IG_UI_RU.txt   -- легаси-копии для старых 42.x (в синхроне с .json)
       media/lua/shared/Translate/EN/IG_UI_EN.txt
     tests/            -- harness + smoke + adaptive + presets (Lua 5.1)
 

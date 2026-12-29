@@ -72,9 +72,11 @@ local function hasNonAscii(data)
     return false
 end
 local luaFiles = { "Adaptive.lua","Core.lua","FpsMeter.lua","Hooks.lua","Strings.lua","UI.lua" }
--- Encoding policy (updated 1.3.3): Lua files must be valid UTF-8. Code (outside
--- comments) must stay ASCII; Strings.lua is exempt because it bundles the RU
--- fallback table on purpose. Dedication comments may use UTF-8.
+-- Encoding policy (updated 1.4.3): Lua files must be valid UTF-8. Code (outside
+-- comments) must stay ASCII and Strings.lua must be pure ASCII: Build 42's Lua
+-- compiler turns every non-ASCII character of a source string literal into its
+-- low byte, so Cyrillic may live only in the JSON translation tables.
+-- Dedication comments may use UTF-8.
 local function stripComments(data)
     data = data:gsub("%-%-%[%[.-%]%]", "")
     data = data:gsub("%-%-[^\n]*", "")
@@ -109,20 +111,40 @@ end
 for _, f in ipairs(luaFiles) do
     local data = readFile("42/media/lua/client/HyperionPZ/" .. f)
     check(validUtf8(data), f .. " is valid UTF-8")
-    if f ~= "Strings.lua" then
-        check(not hasNonAscii(stripComments(data)), "no non-ASCII code in " .. f)
+    check(not hasNonAscii(stripComments(data)), "no non-ASCII code in " .. f)
+    if f == "Strings.lua" then
+        check(not hasNonAscii(data), "Strings.lua is pure ASCII (B42 lexer mangles non-ASCII literals)")
     end
 end
+-- Build 42.23's Translator reads ONLY IG_UI_<LANG>.json; the legacy .txt tables
+-- are ignored by the engine and kept for older 42.x builds, so both copies of
+-- every string must stay identical.
 for _, lang in ipairs({ "RU", "EN" }) do
-    local path = "42/media/lua/shared/Translate/" .. lang .. "/IG_UI_" .. lang .. ".txt"
-    local data = readFile(path)
-    check(data:byte(1) ~= 0xEF or data:byte(2) ~= 0xBB or data:byte(3) ~= 0xBF, lang .. " file has no BOM")
+    for _, ext in ipairs({ "json", "txt" }) do
+        local path = "42/media/lua/shared/Translate/" .. lang .. "/IG_UI_" .. lang .. "." .. ext
+        local data = readFile(path)
+        check(data:byte(1) ~= 0xEF or data:byte(2) ~= 0xBB or data:byte(3) ~= 0xBF, lang .. " " .. ext .. " has no BOM")
+    end
     for k, _ in pairs(H.trans[lang]) do
         check(string.find(k, "^IGUI_HyperionPZ_") == 1, lang .. " key prefix " .. k)
     end
+    assert(loadfile("42/media/lua/shared/Translate/" .. lang .. "/IG_UI_" .. lang .. ".txt"))()
 end
-check(hasNonAscii(readFile("42/media/lua/shared/Translate/RU/IG_UI_RU.txt")), "RU file contains Cyrillic")
-check(not hasNonAscii(readFile("42/media/lua/shared/Translate/EN/IG_UI_EN.txt")), "EN file is ASCII")
+for _, pair in ipairs({ { "RU", IG_UI_RU }, { "EN", IG_UI_EN } }) do
+    local lang, txt = pair[1], pair[2]
+    local n, bad = 0, 0
+    for k, v in pairs(txt) do
+        n = n + 1
+        if H.trans[lang][k] ~= v then bad = bad + 1 end
+    end
+    for k in pairs(H.trans[lang]) do
+        if txt[k] == nil then bad = bad + 1 end
+    end
+    check(n == 154 and bad == 0, lang .. " .json matches .txt (" .. n .. " keys, " .. bad .. " diffs)")
+end
+check(hasNonAscii(readFile("42/media/lua/shared/Translate/RU/IG_UI_RU.json")), "RU json contains Cyrillic")
+check(not hasNonAscii(readFile("42/media/lua/shared/Translate/EN/IG_UI_EN.json")), "EN json is ASCII")
+check(PZ.L.ru == PZ.L.en, "ru fallback aliases the ASCII en table")
 
 -- diff helper
 check(type(PZ.presetDiff("ultraperf")) == "table", "presetDiff returns table")

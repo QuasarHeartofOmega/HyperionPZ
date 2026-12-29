@@ -59,9 +59,29 @@ function getPerformance() return perf end
 function perf:getFramerate() return store.fpsCap end
 function perf:setFramerate(v) store.fpsCap = v end
 
-assert(loadfile("42/media/lua/shared/Translate/RU/IG_UI_RU.txt"))()
-assert(loadfile("42/media/lua/shared/Translate/EN/IG_UI_EN.txt"))()
-H.trans = { RU = IG_UI_RU, EN = IG_UI_EN }
+-- Build 42.23: the engine's Translator only reads IG_UI_<LANG>.json (flat
+-- {"KEY": "value"} objects, UTF-8). The legacy .txt tables are ignored in game
+-- (presets_test asserts they stay in sync with the JSON copies).
+local function readFile(path)
+    local f = assert(io.open(path, "rb"))
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+local function parseFlatJson(src)
+    local out, n = {}, 0
+    for k, v in src:gmatch('"([^"\\]+)"%s*:%s*"([^"\\]*)"') do
+        assert(out[k] == nil, "duplicate JSON key " .. k)
+        out[k] = v
+        n = n + 1
+    end
+    assert(n > 0, "no JSON entries parsed")
+    return out
+end
+H.trans = {
+    RU = parseFlatJson(readFile("42/media/lua/shared/Translate/RU/IG_UI_RU.json")),
+    EN = parseFlatJson(readFile("42/media/lua/shared/Translate/EN/IG_UI_EN.json")),
+}
 local function transLookup(key)
     local lang = (core.language == "Russian") and "RU" or "EN"
     return H.trans[lang][key]
