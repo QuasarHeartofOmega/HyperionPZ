@@ -294,11 +294,14 @@ function List:render()
                     self:drawText("<", vx - (def.kind == "bool" and 44 or 20), ry + 5,
                         C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
                     self:drawText(">", w - 40, ry + 5, C_DIM.r, C_DIM.g, C_DIM.b, 0.9, small)
-                    local tip = PZ.t("s_" .. def.id) .. "\n" .. PZ.t("t_" .. def.id)
-                    if def.restart then tip = tip .. "\n" .. PZ.t("restartTip") end
-                    if def.experimental then tip = tip .. "\n" .. PZ.t("expTip") end
-                    if lowered then tip = tip .. "\n" .. PZ.t("adaptiveMarkTip") end
-                    if changed then tip = tip .. "\n" .. PZ.t("changedTip") end
+                    local tip = nil
+                    if hover then
+                        tip = PZ.t("s_" .. def.id) .. "\n" .. PZ.t("t_" .. def.id)
+                        if def.restart then tip = tip .. "\n" .. PZ.t("restartTip") end
+                        if def.experimental then tip = tip .. "\n" .. PZ.t("expTip") end
+                        if lowered then tip = tip .. "\n" .. PZ.t("adaptiveMarkTip") end
+                        if changed then tip = tip .. "\n" .. PZ.t("changedTip") end
+                    end
                     self:addRegion(0, ry, w - 46, ROW_H, "setting", def.id, tip)
                     if hover and self.ui then self.ui.hoverTip = tip end
                     if changed then
@@ -335,8 +338,6 @@ function List:onMouseWheel(del)
 end
 
 function List:clickRegion(x, y, dir)
-    print("[HyperionPZ] Click at " .. tostring(x) .. "," .. tostring(y)
-        .. " regions=" .. tostring(#self.regions))
     local r = self:regionAt(x, y)
     if not r then return false end
     local ui = self.ui
@@ -540,6 +541,10 @@ function UI:render()
     end
     local fpsTxt = PZ.t("fpsLabel") .. ": " .. (fps and string.format("%.0f", fps) or "--")
         .. "  |  " .. (ft and string.format("%.1f ms", ft) or "-- ms")
+    local st = PZ.getFrameStats and PZ.getFrameStats() or nil
+    if st and type(st.p95ms) == "number" then
+        fpsTxt = fpsTxt .. string.format("  |  p95 %d ms  |  1%% low %.0f", st.p95ms, st.low1)
+    end
     local fw = measureX(tm, small, fpsTxt)
     self:drawText(fpsTxt, w - fw - 52, 14, C_GREEN.r, C_GREEN.g, C_GREEN.b, 1, small)
 
@@ -746,8 +751,6 @@ function UI:onMouseWheel(del)
 end
 
 function UI:clickRegion(x, y, dir)
-    print("[HyperionPZ] Click at " .. tostring(x) .. "," .. tostring(y)
-        .. " regions=" .. tostring(#self.regions))
     local r = self:regionAt(x, y)
     if not r then
         -- B42 child hit-testing can miss the list panel; forward manually.
@@ -831,7 +834,7 @@ function PZ.openUI()
     PZ.ui:setVisible(true)
     PZ.ui:addToUIManager()
     if PZ.ui.bringToTop then PZ.ui:bringToTop() end
-    PZ._langCache = nil
+    if PZ.invalidateLang then PZ.invalidateLang() else PZ._langCache = nil end
     local lst = PZ.ui.list
     print("[HyperionPZ] UI opened v" .. tostring(PZ.version)
         .. ": settings=" .. tostring(#PZ.settings)

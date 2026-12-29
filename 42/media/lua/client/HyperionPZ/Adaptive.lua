@@ -27,35 +27,6 @@ end
 -- Restores settings gradually when conditions normalize.
 PZ.preemptiveEnabled = false
 
-local PREEMPTIVE_CONFIG = {
-    -- Louisville center coordinates (tile-based). Map is roughly 0-1000 x 0-700.
-    -- Central Muldraugh/Milton area. Adjust per map layout.
-    heavyZones = {
-        { name = "louisville_center", cx = 500, cy = 350, radius = 60 },
-        { name = "west_ridge_junction", cx = 250, cy = 200, radius = 35 },
-    },
-    -- Weather levels that trigger preemptive action
-    weatherTriggers = {
-        { event = "Thunderstorm", action = "downgrade", priority = 2 },
-        { event = "HeavyRain", action = "downgrade", priority = 1 },
-        { event = "DenseFog", action = "downgrade", priority = 1 },
-    },
-    -- Settings to apply in preemptive mode (same targets as adaptive cheap)
-    preemptiveValues = {
-        lightingFps = 5,
-        puddles = 3,         -- PUD_NONE
-        waterQuality = 2,
-        reflections = 0,
-        corpseShadows = 0,
-        windEffects = 0,
-        precipitation = 3,   -- never (during storm)
-    },
-    -- Hysteresis: stay downgraded for N seconds after leaving heavy zone
-    COOLDOWN_SECONDS = 15,
-    -- Restore gradually: one setting every N seconds
-    RESTORE_INTERVAL = 2,
-}
-
 local preemptiveState = {
     active = false,
     zoneTriggered = false,
@@ -69,117 +40,12 @@ local preemptiveState = {
 }
 PZ.preemptiveState = preemptiveState
 
-local function inHeavyZone(px, py)
-    for _, zone in ipairs(PREEMPTIVE_CONFIG.heavyZones) do
-        local dx, dy = px - zone.cx, py - zone.cy
-        if dx * dx + dy * dy <= zone.radius * zone.radius then
-            return zone.name
-        end
-    end
-    return nil
-end
-
-local function getWeatherTrigger()
-    if type(getClimateManager) ~= "function" then return nil end
-    local ok, cm = pcall(getClimateManager)
-    if not ok or cm == nil then return nil end
-    -- Check thunderstorm first (higher priority)
-    local stormM = cm.getIsThunderStorming
-    if stormM ~= nil then
-        local ok2, v = pcall(stormM, cm)
-        if ok2 and v == true then return "Thunderstorm" end
-    end
-    -- Check heavy rain intensity
-    local rainM = cm.getPrecipitationIntensity
-    if rainM ~= nil then
-        local ok2, v = pcall(rainM, cm)
-        if ok2 and type(v) == "number" and v > 0.75 then return "HeavyRain" end
-    end
-    -- Check fog
-    local fogM = cm.getFogIntensity
-    if fogM ~= nil then
-        local ok2, v = pcall(fogM, cm)
-        if ok2 and type(v) == "number" and v > 0.65 then return "DenseFog" end
-    end
-    return nil
-end
-
--- Hoisted pass: defined once, no per-tick closure allocation. Runs at most
--- once per second (OnTick gate in Hooks.lua); weather via getClimateManager
--- is only ever read inside this throttled pass.
-local function preemptivePass()
-    local player = PZ.playerRef()
-    if player == nil then return end
-    local px, py = player:getX(), player:getY()
-    local now = os.time()
-
-    -- Evaluate conditions
-    local zoneName = inHeavyZone(px, py)
-    local weatherEvent = getWeatherTrigger()
-
-    preemptiveState.zoneTriggered = (zoneName ~= nil)
-    preemptiveState.weatherTriggered = (weatherEvent ~= nil)
-
-    local shouldActivate = preemptiveState.zoneTriggered or preemptiveState.weatherTriggered
-
-    if shouldActivate and not preemptiveState.active then
-        -- PREEMPTIVE DOWNGRADE: act BEFORE the FPS drops
-        preemptiveState.active = true
-        preemptiveState.lastTrigger = now
-        local saved = preemptiveState.savedBeforePreemptive
-        for k in pairs(saved) do saved[k] = nil end
-
-        for id, cheap in pairs(PREEMPTIVE_CONFIG.preemptiveValues) do
-            local def = PZ.settingsById[id]
-            if def and PZ.available(def) then
-                local current = PZ.getValue(def)
-                if current ~= nil and current ~= cheap then
-                    saved[id] = current
-                    PZ.setValue(def, cheap)
-                end
-            end
-        end
-        PZ.saveOptions()
-        print("[HyperionPZ] Preemptive downgrade activated"
-            .. (zoneName and " (zone: " .. zoneName .. ")" or "")
-            .. (weatherEvent and " (weather: " .. weatherEvent .. ")" or ""))
-
-    elseif not shouldActivate and preemptiveState.active then
-        -- Cooldown: don't restore immediately, wait for stability
-        if now - preemptiveState.lastTrigger < PREEMPTIVE_CONFIG.COOLDOWN_SECONDS then
-            return
-        end
-        -- Gradually restore saved settings
-        if now - preemptiveState.lastRestore < PREEMPTIVE_CONFIG.RESTORE_INTERVAL then
-            return
-        end
-        preemptiveState.lastRestore = now
-
-        local saved = preemptiveState.savedBeforePreemptive
-        for id, original in pairs(saved) do
-            local def = PZ.settingsById[id]
-            if def and PZ.available(def) then
-                PZ.setValue(def, original)
-                saved[id] = nil
-                PZ.saveOptions()
-                return  -- restore one setting per interval (smooth)
-            end
-        end
-        -- All restored
-        if not tableNonEmpty(saved) then
-            preemptiveState.active = false
-            print("[HyperionPZ] Preemptive settings restored")
-        end
-    end
-end
-
+-- v1.5.0: retired. Hardcoded heavy zones never matched real B42 world coordinates,
+-- and the weather trigger duplicated adaptive TARGETED while both machines wrote
+-- the same settings without knowing about each other. Stub kept for Hooks/config.
 function PZ.preemptiveDowngrade()
-    if not PZ.preemptiveEnabled or preemptiveState._disabled then return end
-    local ok, err = pcall(preemptivePass)
-    if not ok then
-        preemptiveState._disabled = true
-        print("[HyperionPZ] Preemptive scaling disabled due to error: " .. tostring(err))
-    end
+    PZ.preemptiveEnabled = false
+    preemptiveState.active = false
 end
 
 local HORDE_RADIUS = 35      -- tiles around the player (30-40 per design)
@@ -199,12 +65,13 @@ local TARGET_RESTORE_CHECKS = 3
 
 -- cost(v): higher = more expensive. cheap: value applied under load.
 -- stage2: deeper cut applied on prolonged low FPS.
+-- Runtime-safe only. reflections/puddles are restart-coupled (Core.restartFlag):
+-- writing them from adaptive changed the UI value but not the render until the
+-- next launch, and bypassed pendingRestart so no banner was shown.
 local MANAGED = {
     { id = "lightingFps",    cheap = 5, cost = function(v) return v end },
-    { id = "puddles",        cheap = 2, cost = function(v) return -v end, stage2 = 3 },
     { id = "puddlesQuality", cheap = 1, cost = function(v) return -v end },
     { id = "waterQuality",   cheap = 1, cost = function(v) return -v end, stage2 = 2 },
-    { id = "reflections",    cheap = 0, cost = function(v) return v end },
     { id = "corpseShadows",  cheap = 0, cost = function(v) return v end },
     { id = "windEffects",    cheap = 0, cost = function(v) return v end },
 }
@@ -228,6 +95,13 @@ local function cfgNum(key, default)
     PZ.ensureLoaded()
     local v = PZ.cfg and PZ.cfg[key]
     if type(v) == "number" then return v end
+    return default
+end
+
+local function cfgStr(key, default)
+    PZ.ensureLoaded()
+    local v = PZ.cfg and PZ.cfg[key]
+    if type(v) == "string" and v ~= "" then return v end
     return default
 end
 
@@ -255,6 +129,17 @@ local lastProbe = 0
 local FPS_GETTERS = { "getFPS", "getAverageFPS", "getMeasuredFPS" }
 
 local function readFPS()
+    local metric = cfgStr("adaptiveFpsMetric", "low1")
+    if metric ~= "avg" and PZ.getFrameStats then
+        local s = PZ.getFrameStats()
+        if s then
+            if metric == "p95" and type(s.p95ms) == "number" and s.p95ms > 0 then
+                return 1000 / s.p95ms
+            elseif metric == "low1" and type(s.low1) == "number" and s.low1 > 0 then
+                return s.low1
+            end
+        end
+    end
     if PZ.getMeasuredFPS then
         local v = PZ.getMeasuredFPS()
         if type(v) == "number" and v > 0 then return v end

@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.4.3"
+PZ.version = "1.5.0"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -163,10 +163,10 @@ PZ.presets = {
         waterQuality = 2, puddles = PUD_NONE, puddlesQuality = 2, precipitation = 2,
         windEffects = 0, doorEffects = 0, containerOutline = 1, items3d = 0,
         tieredUpdates = 1, ragdolls = 5, physicsHit = 0,
-        compression = 1, maxTex = 256, maxVehTex = 256,
+        compression = 1, maxTex = 512, maxVehTex = 256,
         mipmaps = 1, simpleClothing = 3, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 4,
-        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 1, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
     },
     perf = {
         lightingFps = 10, skybox = SKY_STATIC, reflections = 0, fogQuality = 1,
@@ -174,10 +174,10 @@ PZ.presets = {
         waterQuality = 1, puddles = PUD_GROUND, puddlesQuality = 2, precipitation = 2,
         windEffects = 0, doorEffects = 1, containerOutline = 1, items3d = 0,
         tieredUpdates = 1, ragdolls = 10, physicsHit = 0,
-        compression = 1, maxTex = 256, maxVehTex = 512,
+        compression = 1, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 2, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 4,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 1, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
     },
     balance = {
         lightingFps = 15, skybox = SKY_MEDIUM, reflections = 0, fogQuality = 1,
@@ -188,7 +188,7 @@ PZ.presets = {
         compression = 1, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, preemptiveScaling = 0, cullDistance = 40,
     },
     quality = {
         lightingFps = 20, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -312,29 +312,52 @@ end
 -- an unguarded print here would spam console.txt exactly like the old
 -- nil-call traces did). Never a silent refusal.
 local _accessWarned = {}
+
+local _availCache = {}
+local _availGen = 0
+
+function PZ.invalidateAvailability()
+    _availGen = _availGen + 1
+end
+
 local function warnOnce(key, msg)
     if _accessWarned[key] then return end
     _accessWarned[key] = true
     print("[HyperionPZ] " .. msg)
 end
 
+local _langDetect = nil
+
 -- Test hook (harness swaps engine globals between scenarios): drop the
 -- singleton caches so the next access re-resolves them.
 function PZ._resetAccessorCaches()
     _coreCache = nil
     _perfCache = nil
+    _availGen = _availGen + 1
+    _langDetect = nil
+    PZ._langCache = nil
 end
 
 function PZ.detectLang()
+    if _langDetect ~= nil then return _langDetect end
+    local lang = "en"
     local core = coreObj()
-    if core == nil then return "en" end
-    local m = core.getOptionLanguageName
-    if m == nil then return "en" end
-    local ok, name = pcall(m, core)
-    if ok and type(name) == "string" and string.find(string.lower(name), "russian") then
-        return "ru"
+    if core ~= nil then
+        local m = core.getOptionLanguageName
+        if m ~= nil then
+            local ok, name = pcall(m, core)
+            if ok and type(name) == "string" and string.find(string.lower(name), "russian") then
+                lang = "ru"
+            end
+        end
     end
-    return "en"
+    _langDetect = lang
+    return lang
+end
+
+function PZ.invalidateLang()
+    _langDetect = nil
+    PZ._langCache = nil
 end
 
 function PZ.getLang()
@@ -425,16 +448,27 @@ end
 -- column never drew). Indexing a missing member returns nil without throwing
 -- (the same proven pattern PZ.getValue/PZ.setValue rely on), so checking for
 -- nil first never triggers the exception. Mirrors getValue exactly.
+-- Availability is session-stable: the engine API set does not change while the
+-- game runs. Probe once per generation instead of once per setting per frame.
+-- Index the member BEFORE calling it (Kahlua2 nil-call guard, unchanged).
 function PZ.available(def)
     if not def.get then return false end
     if def.src == "internal" then return true end
+    local c = _availCache[def.id]
+    if c ~= nil and c.gen == _availGen then return c.v end
+    local v = false
     local obj = accessorObj(def)
-    if not obj then return false end
-    local m = obj[def.get]
-    if m == nil then return false end
-    local ok, result = pcall(function() return pcall(m, obj) end)
-    if not ok then return false end
-    return result
+    if obj then
+        local m = obj[def.get]
+        if m ~= nil then
+            local ok = pcall(m, obj)
+            v = ok
+        end
+    end
+    if c == nil then c = {} _availCache[def.id] = c end
+    c.gen = _availGen
+    c.v = v
+    return v
 end
 
 -- ---- far zoom limiter (string-array option "50;75;125;150;...") ----
@@ -726,6 +760,7 @@ function PZ.ensureLoaded()
         adaptiveHordeCount = 30, adaptiveHordeRadius = 35,
         adaptiveFpsFactor = 0.7, adaptiveFpsUncapped = 60,
         adaptiveEscalateAfter = 20,
+        adaptiveFpsMetric = "low1",
     }
     local reader = PZ.configReader()
     if not reader then return end
@@ -757,6 +792,8 @@ function PZ.ensureLoaded()
                 PZ.cfg.adaptiveFpsUncapped = tonumber(v) or 60
             elseif k == "adaptiveEscalateAfter" then
                 PZ.cfg.adaptiveEscalateAfter = tonumber(v) or 20
+            elseif k == "adaptiveFpsMetric" then
+                if v == "avg" or v == "p95" or v == "low1" then PZ.cfg.adaptiveFpsMetric = v end
             elseif k == "zoomOrig1x" then
                 PZ.cfg.zoomOrig1x = v
             elseif k == "zoomOrig2x" then
@@ -803,6 +840,7 @@ function PZ.saveConfig(force)
     w("adaptiveFpsFactor=" .. tostring(PZ.cfg.adaptiveFpsFactor or 0.7) .. "\n")
     w("adaptiveFpsUncapped=" .. tostring(PZ.cfg.adaptiveFpsUncapped or 60) .. "\n")
     w("adaptiveEscalateAfter=" .. tostring(PZ.cfg.adaptiveEscalateAfter or 20) .. "\n")
+    w("adaptiveFpsMetric=" .. tostring(PZ.cfg.adaptiveFpsMetric or "low1") .. "\n")
     if PZ.cfg.zoomOrig1x then
         w("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
         w("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
@@ -1069,7 +1107,7 @@ PZ.cullingState = {
     AUDIO_RANGE = 20,
     LOS_CHECK = true,
     lastTick = 0,
-    tickInterval = 3,       -- evaluate culling every N seconds (CPU budget)
+    tickInterval = 1,       -- evaluate culling every N seconds (CPU budget)
     culled = 0,             -- count of currently culled entities (for debug)
     _disabled = false,      -- set true on first pcall failure to prevent retry
     -- v1.4.0 A-Life priority logic culling: distant zombies are never fully
@@ -1091,7 +1129,8 @@ local function zombieDistanceToPlayer(z, px, py)
     local ok2, zy = pcall(m2, z)
     if not ok2 or type(zy) ~= "number" then return math.huge end
     local dx, dy = zx - px, zy - py
-    return math.sqrt(dx * dx + dy * dy)
+    -- returns SQUARED distance
+    return dx * dx + dy * dy
 end
 
 local function hasLOS(cell, px, py, pz, zx, zy, zz)
@@ -1187,7 +1226,7 @@ local function cullingPass(now)
         suppress = (now % PZ.cullingState.aLifeCycle) >= PZ.cullingState.aLifeActive
     end
 
-    local batchSize = 8
+    local batchSize = 32
     local processed = 0
     local cursor = PZ._cullCursor or 0
     local culledCount = 0
@@ -1202,7 +1241,7 @@ local function cullingPass(now)
 
         if ok4 and zombie ~= nil then
             local dist = zombieDistanceToPlayer(zombie, px, py)
-            if dist > PZ.cullingState.CULL_DISTANCE then
+            if dist > PZ.cullingState.CULL_DISTANCE * PZ.cullingState.CULL_DISTANCE then
                 shouldCull = true
 
                 -- Check line of sight
@@ -1247,7 +1286,7 @@ local function cullingPass(now)
                 if shouldCull then
                     pcall(suppressM, zombie, suppress)
                     if suppress then culledCount = culledCount + 1 end
-                elseif aLife then
+                else
                     pcall(suppressM, zombie, false)
                 end
             end

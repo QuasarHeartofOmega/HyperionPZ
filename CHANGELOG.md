@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.5.0
+
+### Fixed
+- **Adaptive managed restart-coupled options.** `reflections` and `puddles` were driven by
+  adaptive through `setValue`, bypassing `pendingRestart`: the UI showed the new value and
+  the `[A]` marker while the renderer kept the old setting until the next launch. MANAGED is
+  now runtime-safe only (lightingFps, puddlesQuality, waterQuality, corpseShadows, windEffects).
+- **Two state machines writing the same settings.** Preemptive scaling retired: its hardcoded
+  heavy zones never matched real B42 world coordinates, and its weather trigger duplicated
+  adaptive TARGETED while silently restoring values adaptive still needed lowered.
+- **Entity culling never released distant zombies without A-Life.** The `false` write was
+  gated behind `elseif aLife`. Now symmetric.
+- **Culling throughput.** 8 zombies / 3 s (2.7/s, ~112 s per pass at 300 zombies) -> 32 / 1 s.
+  Distance check uses squared distance (no `math.sqrt`).
+
+### Performance
+- **Availability memoized per session.** `available()` ran a closure + two `pcall` + a Java
+  getter for every setting on every UI render frame (~50 Java calls and ~50 allocations per
+  frame). Now cached per generation, invalidated on boot/game start.
+- **Language probe cached.** `PZ.t()` called `detectLang()` (Java + `string.lower` +
+  `string.find`) before every cache lookup.
+- **Row tooltips built only for the hovered row** (was 4-6 concatenations per visible row per frame).
+- Removed per-click debug `print` calls.
+
+### Added
+- **Frame-time percentiles**: p50/p95/p99, 1% low, worst frame via a fixed 1 ms histogram
+  (O(1) per frame, no sorting, zero allocation). Shown in the window header.
+- **`adaptiveFpsMetric`** config key (`low1` default, `p95`, `avg`). The adaptive FPS trigger
+  now uses 1% low instead of the ~4.5 s EMA, which hid a 400 ms hitch as a 1.4 FPS dip.
+- `tests/framestats_test.lua`.
+
+### Changed
+- Presets ultraperf/perf: `maxTex` 256 -> 512 (256 produced flat unshaded vehicles),
+  `entityCulling` now opt-in (0), `preemptiveScaling` 0 in all presets.
+
 ## 1.4.3
 
 ### Fixed

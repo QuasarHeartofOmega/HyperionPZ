@@ -46,4 +46,16 @@ PZ.cfg = nil
 PZ.ensureLoaded()
 H.check(PZ.cfg.custom.waterQuality == 2, "OnMainMenuEnter forces pending config write")
 
+-- v1.5.0: adaptiveFpsMetric roundtrip (valid values kept, invalid rejected)
+PZ.cfg.adaptiveFpsMetric = "p95"
+PZ._cfgDirty = true
+PZ.saveConfig(true)
+PZ.cfg = nil
+PZ.ensureLoaded()
+H.check(PZ.cfg.adaptiveFpsMetric == "p95", "adaptiveFpsMetric survives save/load")
+H.files["HyperionPZ.ini"] = "adaptiveFpsMetric=bogus\n"
+PZ.cfg = nil
+PZ.ensureLoaded()
+H.check(PZ.cfg.adaptiveFpsMetric == "low1", "invalid adaptiveFpsMetric falls back to low1")
+
 H.finish()

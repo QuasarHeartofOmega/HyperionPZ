@@ -4,7 +4,7 @@
 local H = dofile("tests/harness.lua")
 local check, PZ, store = H.check, H.PZ, H.store
 
-check(PZ.version == "1.4.3", "PZ.version bumped to 1.4.3")
+check(PZ.version == "1.5.0", "PZ.version bumped to 1.5.0")
 
 -- ------------------------------------------- v1.4.2: language + zoom + restart
 PZ.ensureLoaded()
@@ -233,7 +233,7 @@ PZ.entityCullingTick()
 check(flags.far == true, "aggressive culling suppresses far zombie")
 t = 5008
 PZ.entityCullingTick()
-check(PZ.cullingState.lastTick == 5007, "aggressive culling keeps 3s interval")
+check(PZ.cullingState.lastTick == 5008, "aggressive culling keeps 1s interval")
 check(flags.far == true, "aggressive suppression stays permanent")
 
 -- ------------------------------------------------------- debugMode log

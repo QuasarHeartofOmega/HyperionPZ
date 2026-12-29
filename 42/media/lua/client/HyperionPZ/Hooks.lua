@@ -139,6 +139,7 @@ local function notifyALife()
 end
 
 Events.OnGameBoot.Add(function()
+    if PZ.invalidateAvailability then PZ.invalidateAvailability() end
     PZ.ensureLoaded()
     -- v1.3.0: sync internal performance settings to their runtime state objects
     if PZ.cfg and PZ.cfg.internal then
@@ -153,6 +154,7 @@ Events.OnGameBoot.Add(function()
 end)
 
 Events.OnGameStart.Add(function()
+    if PZ.invalidateAvailability then PZ.invalidateAvailability() end
     PZ.pendingRestart = {}
     -- v1.4.0: cache session objects once (zero-stutter); refreshed at 1 Hz
     if PZ.refreshSessionRefs then PZ.refreshSessionRefs() end

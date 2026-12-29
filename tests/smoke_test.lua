@@ -144,6 +144,9 @@ local savedGetter = H.core.getMaxActiveRagdolls
 local savedSetter = H.core.setMaxActiveRagdolls
 H.core.getMaxActiveRagdolls = nil
 H.core.setMaxActiveRagdolls = nil
+-- v1.5.0: availability is session-stable; simulate an API-set change by
+-- bumping the cache generation (same reset hook v140_test uses).
+PZ._resetAccessorCaches()
 -- Regression guard for console.txt (Build 42): a probe that index-then-CALLS a
 -- missing getter raises a "call nil" exception that Kahlua logs every render
 -- frame. In this harness every pcall that swallows an exception bumps H.caught,
@@ -158,6 +161,7 @@ check(n2 == 35, "preset skips unavailable option")
 check(H.caught == caughtBefore, "no nil method invoked (Kahlua console-spam guard)")
 H.core.getMaxActiveRagdolls = savedGetter
 H.core.setMaxActiveRagdolls = savedSetter
+PZ._resetAccessorCaches()
 
 -- FpsMeter via OnPreUIDraw + EMA
 local t = 0
@@ -172,6 +176,7 @@ check(string.find(PZ.adaptiveStatusText(), "Адаптив") ~= nil, "adaptive s
 
 -- EN fallback path
 H.core.language = "English"
+PZ.invalidateLang()
 check(PZ.t("preset_ultraperf") == "Ultra Performance", "EN translation resolves")
 check(PZ.valueLabel(PZ.settingsById.waterQuality, 2) == "Low", "EN enum label")
 H.core.language = "Russian"

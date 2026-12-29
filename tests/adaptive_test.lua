@@ -102,7 +102,7 @@ for t = 1000, 1021 do
     PZ.adaptiveTick()
 end
 check(state.engaged == true and state.stage == 2, "escalated to stage 2 after 20s low FPS")
-check(store.puddles == 3, "stage 2: puddles None")
+check(store.puddles == 1, "stage 2: puddles untouched (restart-coupled, no longer managed)")
 check(store.waterQuality == 2, "stage 2: water low")
 check(PZ.cfg.adaptiveStage == 2, "stage persisted")
 
