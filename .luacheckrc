@@ -6,6 +6,7 @@ globals = {
     "getMouseX", "getMouseY", "getCell", "getClimateManager", "getPlayer",
     "getActivatedMods", "getTimestamp", "ISChat", "HaloTextHelper",
     "IG_UI_RU", "IG_UI_EN", "HyperionTest",
+    "VirtualZombieManager", "addVirtualZombie", "isClient",
 }
 unused_args = false
 unused = false

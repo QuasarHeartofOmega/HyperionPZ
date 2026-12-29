@@ -146,13 +146,14 @@ end
 
 Events.OnGameBoot.Add(function()
     if PZ.probeStaticWrites then PZ.probeStaticWrites() end
+    if PZ.probeVirtualize then PZ.probeVirtualize() end
     if PZ.invalidateAvailability then PZ.invalidateAvailability() end
     PZ.ensureLoaded()
     -- v1.3.0: sync internal performance settings to their runtime state objects
     if PZ.cfg and PZ.cfg.internal then
         for id, v in pairs(PZ.cfg.internal) do
             if id == "entityCulling" then PZ.cullingState.enabled = (v == 1) end
-            if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(v) or 40 end
+            if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = math.max(60, tonumber(v) or 60) end
             if id == "uiThrottle" then PZ.uiThrottleEnabled = (v == 1) end
         end
     end
@@ -164,6 +165,7 @@ Events.OnGameStart.Add(function()
     PZ.pendingRestart = {}
     -- v1.4.0: cache session objects once (zero-stutter); refreshed at 1 Hz
     if PZ.refreshSessionRefs then PZ.refreshSessionRefs() end
+    if PZ.virtualizeReset then PZ.virtualizeReset() end
     -- restore values if the game was closed while adaptive mode was engaged
     if PZ.adaptiveRestoreInterrupted then PZ.adaptiveRestoreInterrupted() end
     PZ.applySaved()

@@ -4,7 +4,7 @@
 local H = dofile("tests/harness.lua")
 local check, PZ, store = H.check, H.PZ, H.store
 
-check(PZ.version == "1.7.0", "PZ.version bumped to 1.7.0")
+check(PZ.version == "1.8.0", "PZ.version bumped to 1.8.0")
 
 -- ------------------------------------------- v1.4.2: language + zoom + restart
 PZ.ensureLoaded()
@@ -176,65 +176,6 @@ check(string.find(chatLines[1], "^%[HyperionPZ%]") == 1, "chat notice prefixed [
 H.fire("OnGameStart")
 check(#chatLines == 1, "chat notice is one-time")
 
--- ------------------------------------------- A-Life priority logic culling
-local t = 5000
-os.time = function() return t end -- luacheck: ignore 122
-local flags = {}
-local worldZombies = {
-    { getX = function(self) return 1100 end, getY = function(self) return 1000 end,
-      getZ = function(self) return 0 end,
-      setUpdateOnlyWhenVisible = function(self, v) flags.far = v end },
-    { getX = function(self) return 1010 end, getY = function(self) return 1000 end,
-      getZ = function(self) return 0 end,
-      setUpdateOnlyWhenVisible = function(self, v) flags.near = v end },
-}
-getCell = function()
-    return {
-        getZombieList = function(self)
-            return {
-                size = function(self) return #worldZombies end,
-                get = function(self, i) return worldZombies[i + 1] end,
-            }
-        end,
-        raycastLOS = function(self, ...) return false end,
-    }
-end
-getSoundManager = function()
-    return { getSoundEmitters = function(self)
-        return { size = function(self) return 0 end, get = function(self, i) return nil end }
-    end }
-end
-PZ._cell = nil
-PZ._player = nil
-PZ.cullingState.enabled = true
-PZ.cullingState._disabled = false
-PZ.cullingState.lastTick = 0
-PZ.hasALife = true
-
-caught = H.caught
-PZ.entityCullingTick()                     -- t=5000, phase 2 -> suppressed
-check(flags.far == true, "A-Life: far zombie suppressed in off-phase")
-check(flags.near == false, "A-Life: near zombie explicitly released")
-t = 5001
-PZ.entityCullingTick()                     -- phase 0 -> active window
-check(flags.far == false, "A-Life: far zombie updates in 1s active window")
-t = 5002
-PZ.entityCullingTick()                     -- phase 1 -> suppressed
-check(flags.far == true, "A-Life: duty cycle returns to suppression")
-t = 5004
-PZ.entityCullingTick()                     -- phase 0 -> active again
-check(flags.far == false, "A-Life: never permanently disabled (x3 interval)")
-check(H.caught == caught, "culling duty cycle raises no Kahlua exception")
-
--- aggressive mode unchanged when A-LIFE absent (v1.3.4 behavior)
-PZ.hasALife = false
-t = 5007
-PZ.entityCullingTick()
-check(flags.far == true, "aggressive culling suppresses far zombie")
-t = 5008
-PZ.entityCullingTick()
-check(PZ.cullingState.lastTick == 5008, "aggressive culling keeps 1s interval")
-check(flags.far == true, "aggressive suppression stays permanent")
 
 -- ------------------------------------------------------- debugMode log
 local ts = 0
@@ -243,14 +184,10 @@ PZ.cfg.debugMode = true
 PZ.cfg.adaptive = true
 PZ._adaptiveNowOverride = 6000
 PZ.adaptiveTick()
-t = 6000
-PZ.entityCullingTick()
 PZ.debugClose()
 local log = H.files["HyperionPZ_debug.log"]
 check(log ~= nil and string.find(log, "adaptiveTick") ~= nil,
     "debugMode logs adaptiveTick timing to HyperionPZ_debug.log")
-check(string.find(log, "entityCullingTick") ~= nil,
-    "debugMode logs entityCullingTick timing")
 check(string.find(log, "ms") ~= nil, "debug log lines carry millisecond timings")
 PZ._adaptiveNowOverride = nil
 PZ.cfg.adaptive = false

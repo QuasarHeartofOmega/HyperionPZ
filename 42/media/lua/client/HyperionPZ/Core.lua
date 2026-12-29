@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.7.0"
+PZ.version = "1.8.0"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -144,8 +144,8 @@ PZ.settings = {
       get = "getInternal", set = "setInternal" },
     { id = "cullDistance", group = "performance", kind = "int", src = "internal", experimental = true,
       get = "getInternal", set = "setInternal",
-      values = { 25, 30, 35, 40, 50, 60 },
-      labels = { "25", "30", "35", "40", "50", "60" } },
+      values = { 60, 70, 80, 90, 100 },
+      labels = { "60", "70", "80", "90", "100" } },
     -- v1.7.0: animation LOD via public static fields of PerformanceSettings.
     -- Experimental, opt-in, restart-flagged until live reads are proven in game.
     -- Availability is gated by the boot-time write probe (PZ.probeStaticWrites).
@@ -175,7 +175,7 @@ PZ.presets = {
         compression = 1, maxTex = 512, maxVehTex = 256,
         mipmaps = 1, simpleClothing = 3, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 4,
-        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 15, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 60,
     },
     perf = {
         lightingFps = 10, skybox = SKY_STATIC, reflections = 0, fogQuality = 1,
@@ -186,7 +186,7 @@ PZ.presets = {
         compression = 1, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 2, simpleWeapon = 1, highResPlacedItems = 0,
         searchModeEffect = 4,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 60,
     },
     balance = {
         lightingFps = 15, skybox = SKY_MEDIUM, reflections = 0, fogQuality = 1,
@@ -197,7 +197,7 @@ PZ.presets = {
         compression = 1, maxTex = 512, maxVehTex = 512,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 20, fpsCap = 60, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 60,
     },
     quality = {
         lightingFps = 20, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -208,7 +208,7 @@ PZ.presets = {
         compression = 1, maxTex = 1024, maxVehTex = 1024,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 25, fpsCap = 120, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 60,
     },
     ultraquality = {
         lightingFps = 30, skybox = SKY_HIGH, reflections = 1, fogQuality = 0,
@@ -219,7 +219,7 @@ PZ.presets = {
         compression = 1, maxTex = 2048, maxVehTex = 2048,
         mipmaps = 1, simpleClothing = 1, simpleWeapon = 0, highResPlacedItems = 1,
         searchModeEffect = 1,
-        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 40,
+        uiFbo = 1, uiFps = 30, fpsCap = 244, uncapped = 0, vsync = 0, zoomLimit = 0, entityCulling = 0, uiThrottle = 1, cullDistance = 60,
     },
 }
 
@@ -230,7 +230,7 @@ PZ.pendingRestart = {}
 PZ.internalDefaults = {
     entityCulling = 0,
     uiThrottle = 1,
-    cullDistance = 40,
+    cullDistance = 60,
 }
 
 function PZ:getInternal(id)
@@ -249,7 +249,7 @@ function PZ:setInternal(id, value)
     PZ.saveConfig()
     -- Sync runtime state
     if id == "entityCulling" then PZ.cullingState.enabled = (value == 1); PZ.cullingState._disabled = false end
-    if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = tonumber(value) or 40 end
+    if id == "cullDistance" then PZ.cullingState.CULL_DISTANCE = math.max(60, tonumber(value) or 60) end
     if id == "uiThrottle" then PZ.uiThrottleEnabled = (value == 1) end
     return true
 end
@@ -469,7 +469,13 @@ function PZ.available(def)
         return PZ._staticWriteOk == true and PZ._lodClass ~= nil and PZ._lodClass[def.field] ~= nil
     end
     if not def.get then return false end
-    if def.src == "internal" then return true end
+    if def.src == "internal" then
+        if def.id == "entityCulling" or def.id == "cullDistance" then
+            if PZ.cullingState and PZ.cullingState._vzmProbed ~= true then PZ.probeVirtualize() end
+            return PZ.cullingState ~= nil and PZ.cullingState._apiOk == true
+        end
+        return true
+    end
     local c = _availCache[def.id]
     if c ~= nil and c.gen == _availGen then return c.v end
     local v = false
@@ -801,6 +807,7 @@ function PZ.ensureLoaded()
         adaptiveEscalateAfter = 20,
         adaptiveFpsMetric = "low1",
         adaptiveChasingCount = 10, adaptiveCloseCount = 20,
+        virtualizeAbove = 650, virtualizeFloor = 550, alifeAllowVirtualize = 0, adaptiveFpsTrigger = 1,
     }
     local reader = PZ.configReader()
     if not reader then return end
@@ -838,6 +845,14 @@ function PZ.ensureLoaded()
                 PZ.cfg.adaptiveChasingCount = tonumber(v) or 10
             elseif k == "adaptiveCloseCount" then
                 PZ.cfg.adaptiveCloseCount = tonumber(v) or 20
+            elseif k == "virtualizeAbove" then
+                PZ.cfg.virtualizeAbove = tonumber(v) or 650
+            elseif k == "virtualizeFloor" then
+                PZ.cfg.virtualizeFloor = tonumber(v) or 550
+            elseif k == "alifeAllowVirtualize" then
+                PZ.cfg.alifeAllowVirtualize = tonumber(v) or 0
+            elseif k == "adaptiveFpsTrigger" then
+                PZ.cfg.adaptiveFpsTrigger = tonumber(v) or 1
             elseif k == "zoomOrig1x" then
                 PZ.cfg.zoomOrig1x = v
             elseif k == "zoomOrig2x" then
@@ -857,6 +872,9 @@ function PZ.ensureLoaded()
             end
         end
         line = reader:readLine()
+    end
+    if PZ.cfg.internal.cullDistance ~= nil and PZ.cfg.internal.cullDistance < 60 then
+        PZ.cfg.internal.cullDistance = 60
     end
     if reader.close ~= nil then pcall(reader.close, reader) end
 end
@@ -887,6 +905,10 @@ function PZ.saveConfig(force)
     w("adaptiveFpsMetric=" .. tostring(PZ.cfg.adaptiveFpsMetric or "low1") .. "\n")
     w("adaptiveChasingCount=" .. tostring(PZ.cfg.adaptiveChasingCount or 10) .. "\n")
     w("adaptiveCloseCount=" .. tostring(PZ.cfg.adaptiveCloseCount or 20) .. "\n")
+    w("virtualizeAbove=" .. tostring(PZ.cfg.virtualizeAbove or 650) .. "\n")
+    w("virtualizeFloor=" .. tostring(PZ.cfg.virtualizeFloor or 550) .. "\n")
+    w("alifeAllowVirtualize=" .. tostring(PZ.cfg.alifeAllowVirtualize or 0) .. "\n")
+    w("adaptiveFpsTrigger=" .. tostring(PZ.cfg.adaptiveFpsTrigger or 1) .. "\n")
     if PZ.cfg.zoomOrig1x then
         w("zoomOrig1x=" .. PZ.cfg.zoomOrig1x .. "\n")
         w("zoomOrig2x=" .. (PZ.cfg.zoomOrig2x or "") .. "\n")
@@ -1132,230 +1154,205 @@ function PZ.t(key)
 end
 
 -- ========================================================================
--- v1.3.0: EXPERIMENTAL ENTITY CULLING (Solution 3)
+-- v1.8.0: HORDE VIRTUALIZATION (replaces the dead entity culling).
+-- The old culling relied on IsoCell.raycastLOS and
+-- IsoZombie.setUpdateOnlyWhenVisible, which are absent from the public
+-- B42.23 API: it was a protected no-op. Ported from Horde Optimizer
+-- (validated on B42.20.2): removeZombieFromWorld -> addToReusable ->
+-- addVirtualZombie(x,y). Far, scene-culled, idle zombies move into the
+-- engine virtual population. SP only; auto-paused with Project A-LIFE.
+-- Zero-stutter rules: index-before-pcall, pooled candidates, cached
+-- session refs, no per-tick closures, tick-based scheduling.
 -- ========================================================================
--- When enabled, periodically scans the zombie list and skips AI/animation
--- update ticks for zombies that meet ALL of:
---   * distance to player > CULL_DISTANCE (tiles)
---   * not in direct line-of-sight (simple LOS raycast via cell)
---   * no recent sound event within audio range
--- Protection: entirely wrapped in pcall. If any API call fails the feature
--- silently disables itself and the vanilla path runs uninterrupted.
 PZ.cullingState = {
     enabled = false,
-    CULL_DISTANCE = 40,
-    AUDIO_RANGE = 20,
-    LOS_CHECK = true,
-    lastTick = 0,
-    tickInterval = 1,       -- evaluate culling every N seconds (CPU budget)
-    culled = 0,             -- count of currently culled entities (for debug)
-    _disabled = false,      -- set true on first pcall failure to prevent retry
-    -- v1.4.0 A-Life priority logic culling: distant zombies are never fully
-    -- disabled; they get a 1 s update window every 3 s (pathfinding interval
-    -- x3, inside the required x2-4 band). The pass runs every second so the
-    -- duty-cycle phases actually rotate.
-    aLifeInterval = 1,
-    aLifeCycle = 3,
-    aLifeActive = 1,
+    CULL_DISTANCE = 60,
+    ACTIVATE_ABOVE = 650,
+    HARD_FLOOR = 550,
+    PER_BATCH = 3,
+    MAX_SCAN = 180,
+    START_AFTER_TICKS = 240,
+    culled = 0,
+    failures = 0,
+    _disabled = false,
+    _tick = 0,
+    _nextBatch = 0,
+    _cursor = 0,
+    _apiOk = false,
+    _vzmProbed = false,
+    _vzm = nil,
+    _blockedNotified = false,
 }
 
-local function zombieDistanceToPlayer(z, px, py)
-    local zm = z.getX
-    if zm == nil then return math.huge end
-    local ok, zx = pcall(zm, z)
-    if not ok or type(zx) ~= "number" then return math.huge end
-    local m2 = z.getY
-    if m2 == nil then return math.huge end
-    local ok2, zy = pcall(m2, z)
-    if not ok2 or type(zy) ~= "number" then return math.huge end
-    local dx, dy = zx - px, zy - py
-    -- returns SQUARED distance
-    return dx * dx + dy * dy
+function PZ.virtualizeReset()
+    local st = PZ.cullingState
+    st._tick = 0
+    st._nextBatch = 0
+    st._cursor = 0
+    st._disabled = false
+    st._blockedNotified = false
 end
 
-local function hasLOS(cell, px, py, pz, zx, zy, zz)
-    -- Try to use cell.raycastLOS (Build 42 exposes it on IsoCell)
-    local m = cell.raycastLOS
-    if m == nil then
-        -- Fallback: if there is no LOS function, assume visible (safe default)
-        return true
+local function vcall(obj, name)
+    if obj == nil or obj[name] == nil then return nil end
+    local ok, v = pcall(obj[name], obj)
+    if ok then return v end
+    return nil
+end
+
+function PZ.probeVirtualize()
+    local st = PZ.cullingState
+    st._vzmProbed = true
+    st._apiOk = false
+    st._vzm = nil
+    if VirtualZombieManager == nil or VirtualZombieManager.instance == nil then
+        print("[HyperionPZ] virtualization unavailable: VirtualZombieManager.instance missing")
+        return
     end
-    local ok, v = pcall(m, cell, px, py, pz, zx, zy, zz)
-    if ok and type(v) == "boolean" then return v end
-    -- If the call fails or returns unexpected type, assume visible
+    if type(addVirtualZombie) ~= "function" then
+        print("[HyperionPZ] virtualization unavailable: addVirtualZombie missing")
+        return
+    end
+    local vzm = VirtualZombieManager.instance
+    if vzm.removeZombieFromWorld == nil or vzm.addToReusable == nil
+        or vzm.reusableZombiesSize == nil then
+        print("[HyperionPZ] virtualization unavailable: VirtualZombieManager methods missing")
+        return
+    end
+    st._apiOk = true
+    st._vzm = vzm
+    print("[HyperionPZ] virtualization API probe: OK")
+end
+
+local function vDisable(reason)
+    local st = PZ.cullingState
+    if st._disabled then return end
+    st._disabled = true
+    print("[HyperionPZ] virtualization disabled for safety: " .. tostring(reason)
+        .. " (virtualized=" .. tostring(st.culled)
+        .. " failures=" .. tostring(st.failures) .. ")")
+end
+
+local function vBatchInterval(realCount)
+    if realCount >= 1100 then return 45 end
+    if realCount >= 850 then return 60 end
+    return 90
+end
+
+-- Safety gate: a missing guard method means "cannot verify" -> NOT a candidate.
+local function vSafeCandidate(z, px, py, pz, minDistSq)
+    if z == nil then return false end
+    if z.getX == nil or z.getY == nil or z.getZ == nil then return false end
+    if z.isSceneCulled == nil or z.getTarget == nil or z.getThumpTarget == nil
+        or z.isOnFloor == nil or z.getEatBodyTarget == nil then return false end
+    local zx = vcall(z, "getX")
+    local zy = vcall(z, "getY")
+    local zz = vcall(z, "getZ")
+    if type(zx) ~= "number" or type(zy) ~= "number" or type(zz) ~= "number" then return false end
+    if zz ~= pz then return false end
+    local dx, dy = zx - px, zy - py
+    if dx * dx + dy * dy < minDistSq then return false end
+    if vcall(z, "isSceneCulled") ~= true then return false end
+    if vcall(z, "getTarget") ~= nil then return false end
+    if vcall(z, "getThumpTarget") ~= nil then return false end
+    if vcall(z, "isOnFloor") == true then return false end
+    if vcall(z, "getEatBodyTarget") ~= nil then return false end
     return true
 end
 
--- Snapshot active sound emitter positions ONCE per culling tick into a pooled
--- flat array (x1,y1,x2,y2,... + n). Returns nil when the API is unavailable
--- (callers must then keep zombies active). Zero table allocation per tick:
--- the pool is cleared in place and refilled with numeric slots only.
-local _soundPool = {}
-local function soundEmitterPositions()
-    if type(getSoundManager) ~= "function" then return nil end
-    local ok, sm = pcall(getSoundManager)
-    if not ok or sm == nil then return nil end
-    local m = sm.getSoundEmitters
-    if m == nil then return nil end
-    local ok2, emitters = pcall(m, sm)
-    if not ok2 or emitters == nil then return nil end
-    local sizeM = emitters.size
-    if sizeM == nil then return nil end
-    local ok3, count = pcall(sizeM, emitters)
-    if not ok3 or type(count) ~= "number" then return nil end
-    local getM = emitters.get
-    if getM == nil then return nil end
-    local pool = _soundPool
-    for k in pairs(pool) do pool[k] = nil end
-    local n = 0
-    for i = 0, count - 1 do
-        local ok4, emitter = pcall(getM, emitters, i)
-        if ok4 and emitter ~= nil then
-            local exM = emitter.getX
-            local eyM = emitter.getY
-            if exM ~= nil and eyM ~= nil then
-                local ok5, ex = pcall(exM, emitter)
-                local ok6, ey = pcall(eyM, emitter)
-                if ok5 and ok6 and type(ex) == "number" and type(ey) == "number" then
-                    pool[n * 2 + 1] = ex
-                    pool[n * 2 + 2] = ey
-                    n = n + 1
-                end
-            end
-        end
-    end
-    pool.n = n
-    return pool
-end
+local _vCandidates = {}
 
--- The culling pass is a file-local function defined ONCE (no per-tick closure
--- allocation) and uses the cached player/cell references.
-local function cullingPass(now)
-    local player = PZ.playerRef()
-    if player == nil then return end
-    local cell = PZ.cellRef()
-    if cell == nil then return end
-    local px, py = player:getX(), player:getY()
-    local pz = 0
-    local pzM = player.getZ
-    if pzM ~= nil then
-        local okZ, zv = pcall(pzM, player)
-        if okZ and type(zv) == "number" then pz = zv end
-    end
-    local getZM = cell.getZombieList
-    if getZM == nil then return end
-    local ok2, list = pcall(getZM, cell)
-    if not ok2 or list == nil then return end
-    local sizeM = list.size
-    if sizeM == nil then return end
-    local ok3, count = pcall(sizeM, list)
-    if not ok3 or type(count) ~= "number" then return end
-
-    if count == 0 then
-        PZ.cullingState.culled = 0
-        return
-    end
-
-    -- A-Life compatibility: aggressive permanent suppression is replaced by
-    -- priority logic culling. Distant zombies keep updating in a 1 s window
-    -- every 3 s cycle (pathfinding interval x3); visible/audible/near zombies
-    -- are always released explicitly so the simulation never freezes.
-    local aLife = (PZ.hasALife == true)
-    local suppress = true
-    if aLife then
-        suppress = (now % PZ.cullingState.aLifeCycle) >= PZ.cullingState.aLifeActive
-    end
-
-    local batchSize = 32
-    local processed = 0
-    local cursor = PZ._cullCursor or 0
-    local culledCount = 0
-    local emitters = soundEmitterPositions()
-    local audioR2 = PZ.cullingState.AUDIO_RANGE * PZ.cullingState.AUDIO_RANGE
-    while processed < batchSize and processed < count do
-        local idx = cursor % count
-        local getM = list.get
-        if getM == nil then break end
-        local ok4, zombie = pcall(getM, list, idx)
-        local shouldCull = false
-
-        if ok4 and zombie ~= nil then
-            local dist = zombieDistanceToPlayer(zombie, px, py)
-            if dist > PZ.cullingState.CULL_DISTANCE * PZ.cullingState.CULL_DISTANCE then
-                shouldCull = true
-
-                -- Check line of sight
-                if PZ.cullingState.LOS_CHECK then
-                    local zm = zombie.getX
-                    local zm2 = zombie.getY
-                    local zm3 = zombie.getZ
-                    if zm ~= nil and zm2 ~= nil then
-                        local okZx, zx = pcall(zm, zombie)
-                        local okZy, zy = pcall(zm2, zombie)
-                        local zz = 0
-                        if zm3 ~= nil then
-                            local okZz, v = pcall(zm3, zombie)
-                            if okZz and type(v) == "number" then zz = v end
-                        end
-                        if okZx and okZy and type(zx) == "number" and type(zy) == "number" then
-                            if hasLOS(cell, px, py, pz, zx, zy, zz) then
-                                shouldCull = false
-                            elseif emitters == nil then
-                                shouldCull = false
-                            else
-                                for j = 1, emitters.n do
-                                    local dx = emitters[j * 2 - 1] - zx
-                                    local dy = emitters[j * 2] - zy
-                                    if dx * dx + dy * dy <= audioR2 then
-                                        shouldCull = false
-                                        break
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        if ok4 and zombie ~= nil then
-            -- Culling relies solely on setUpdateOnlyWhenVisible (Build 42
-            -- internal). When unavailable the feature is a graceful no-op.
-            local suppressM = zombie.setUpdateOnlyWhenVisible
-            if suppressM ~= nil then
-                if shouldCull then
-                    pcall(suppressM, zombie, suppress)
-                    if suppress then culledCount = culledCount + 1 end
-                else
-                    pcall(suppressM, zombie, false)
-                end
-            end
-        end
-        cursor = cursor + 1
-        processed = processed + 1
-    end
-    PZ._cullCursor = cursor % count
-    PZ.cullingState.culled = culledCount
+-- Returns ok, fatal. Structural deltas are validated exactly like the
+-- reference implementation: real list must shrink by 1, pool must grow by 1.
+local function vProcessOne(vzm, list, z, px, py, pz, minDistSq)
+    if not vSafeCandidate(z, px, py, pz, minDistSq) then return false, false end
+    local zx = vcall(z, "getX")
+    local zy = vcall(z, "getY")
+    if type(zx) ~= "number" or type(zy) ~= "number" then return false, false end
+    local x, y = math.floor(zx), math.floor(zy)
+    local realBefore = vcall(list, "size")
+    if type(realBefore) ~= "number" then return false, true end
+    local poolBefore = vcall(vzm, "reusableZombiesSize")
+    local ok, removed = pcall(vzm.removeZombieFromWorld, vzm, z)
+    if not ok then return false, true end
+    if removed ~= true then return false, false end
+    local realAfter = vcall(list, "size")
+    if type(realAfter) ~= "number" or realAfter ~= realBefore - 1 then return false, true end
+    local ok2 = pcall(vzm.addToReusable, vzm, z)
+    if not ok2 then return false, true end
+    local poolAfter = vcall(vzm, "reusableZombiesSize")
+    if type(poolBefore) == "number" and type(poolAfter) == "number"
+        and poolAfter ~= poolBefore + 1 then return false, true end
+    local ok3 = pcall(addVirtualZombie, x, y)
+    if not ok3 then return false, true end
+    return true, false
 end
 
 function PZ.entityCullingTick()
-    if not PZ.cullingState.enabled or PZ.cullingState._disabled then return end
-    local now = os.time()
-    local interval = PZ.cullingState.tickInterval
-    if PZ.hasALife then interval = PZ.cullingState.aLifeInterval end
-    if now - PZ.cullingState.lastTick < interval then return end
-    PZ.cullingState.lastTick = now
-
-    local debug = (PZ.cfg ~= nil and PZ.cfg.debugMode == true)
-    local t0 = debug and PZ.debugNow() or 0
-    local ok, err = pcall(cullingPass, now)
-    if not ok then
-        -- Feature disabled on any error to protect vanilla game behavior
-        PZ.cullingState._disabled = true
-        print("[HyperionPZ] Entity culling disabled due to error: " .. tostring(err))
-    elseif debug then
-        PZ.debugLog("entityCullingTick", PZ.debugNow() - t0)
+    local st = PZ.cullingState
+    if not st.enabled or st._disabled then return end
+    if PZ.hasALife and not (PZ.cfg and PZ.cfg.alifeAllowVirtualize == 1) then
+        if not st._blockedNotified then
+            st._blockedNotified = true
+            print("[HyperionPZ] virtualization paused: Project A-LIFE active (alifeAllowVirtualize=1 in HyperionPZ.ini overrides)")
+        end
+        return
     end
+    if type(isClient) == "function" then
+        local okC, c = pcall(isClient)
+        if okC and c == true then return end -- SP only: never mutate population on MP clients
+    end
+    st._tick = st._tick + 1
+    if st._tick < st.START_AFTER_TICKS then return end
+    if st._nextBatch == 0 then st._nextBatch = st._tick end
+    if st._tick < st._nextBatch then return end
+    if not st._apiOk then return end
+    local player = PZ.playerRef()
+    local cell = PZ.cellRef()
+    if player == nil or cell == nil then return end
+    local list = vcall(cell, "getZombieList")
+    if list == nil then return end
+    local realNow = vcall(list, "size")
+    if type(realNow) ~= "number" then return end
+    local above = (PZ.cfg and PZ.cfg.virtualizeAbove) or st.ACTIVATE_ABOVE
+    local floor = (PZ.cfg and PZ.cfg.virtualizeFloor) or st.HARD_FLOOR
+    if realNow <= above then st._nextBatch = st._tick + 90 return end
+    local wanted = math.min(st.PER_BATCH, math.max(0, realNow - floor))
+    if wanted <= 0 then st._nextBatch = st._tick + 90 return end
+    local px, py = player:getX(), player:getY()
+    local pz = vcall(player, "getZ") or 0
+    local minDistSq = st.CULL_DISTANCE * st.CULL_DISTANCE
+    local getM = list.get
+    if getM == nil then return end
+    for k in pairs(_vCandidates) do _vCandidates[k] = nil end
+    local n, scanned, idx = 0, 0, st._cursor
+    local scanLimit = math.min(st.MAX_SCAN, realNow)
+    while scanned < scanLimit and n < wanted do
+        if idx >= realNow then idx = 0 end
+        local okG, z = pcall(getM, list, idx)
+        if okG and z ~= nil and vSafeCandidate(z, px, py, pz, minDistSq) then
+            n = n + 1
+            _vCandidates[n] = z
+        end
+        idx = idx + 1
+        scanned = scanned + 1
+    end
+    st._cursor = idx % math.max(realNow, 1)
+    if n == 0 then st._nextBatch = st._tick + vBatchInterval(realNow) return end
+    local vzm = st._vzm
+    for i = 1, n do
+        local currentReal = vcall(list, "size")
+        if type(currentReal) ~= "number" or currentReal <= floor then break end
+        local ok, fatal = vProcessOne(vzm, list, _vCandidates[i], px, py, pz, minDistSq)
+        if ok then
+            st.culled = st.culled + 1
+        else
+            st.failures = st.failures + 1
+            if fatal then vDisable("structural check failed") return end
+        end
+    end
+    local realAfter = vcall(list, "size") or realNow
+    st._nextBatch = st._tick + vBatchInterval(realAfter)
 end
 
 -- ========================================================================

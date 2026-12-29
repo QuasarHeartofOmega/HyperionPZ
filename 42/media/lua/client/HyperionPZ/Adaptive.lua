@@ -229,7 +229,7 @@ function PZ.adaptiveTriggers()
     end
 
     local fps = readFPS()
-    if fps then
+    if fps and cfgNum("adaptiveFpsTrigger", 1) == 1 then
         local threshold
         if PZ.getValue(PZ.settingsById.uncapped) == 1 then
             threshold = cfgNum("adaptiveFpsUncapped", FPS_UNCAPPED)

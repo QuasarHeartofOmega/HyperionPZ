@@ -76,6 +76,21 @@ local function report()
     stats.samples = n
     for i = 1, NB do hist[i] = 0 end
     n, worst = 0, 0
+    local suspect = false
+    if PZ.getValue and PZ.settingsById and PZ.settingsById.uiFbo then
+        if PZ.getValue(PZ.settingsById.uiFbo) == 1 then
+            local cap = PZ.getValue(PZ.settingsById.uiFps) or 0
+            if cap > 0 and ema and math.abs(ema - cap) <= 2
+                and (stats.p99ms - stats.p50ms) <= 4 then
+                suspect = true
+            end
+        end
+    end
+    stats.uiClockSuspect = suspect
+    if suspect and not PZ._suspectWarned then
+        PZ._suspectWarned = true
+        print("[HyperionPZ] FPS meter may be reading the UI render clock (uiFbo). If adaptive over-triggers, set adaptiveFpsTrigger=0 in HyperionPZ.ini")
+    end
     PZ._frameStats = stats
 end
 
@@ -121,5 +136,6 @@ function PZ.resetFrameStats()
     lastMs = 0
     stats.p50ms = 0 stats.p95ms = 0 stats.p99ms = 0
     stats.low1 = 0 stats.worstMs = 0 stats.samples = 0
+    stats.uiClockSuspect = false
     PZ._frameStats = stats
 end

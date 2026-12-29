@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.0
+
+### Fixed
+- **Entity culling was a protected no-op on B42.23.** IsoCell.raycastLOS and IsoZombie.setUpdateOnlyWhenVisible do not exist in the public API; the LOS fallback marked every zombie visible, so nothing was ever culled. Replaced with real horde virtualization (Horde Optimizer method): removeZombieFromWorld -> addToReusable -> addVirtualZombie, with structural delta validation and fatal-disable on any inconsistency.
+- **mod.info and workshop.txt contents were swapped** (empty mod id broke ModStorage folder resolution on 42.23). Files restored to their correct formats.
+- **Stale UI tooltips**: adaptiveDesc described pre-1.5.0 behavior (reflections/puddles, stage 2 puddles off); t_ragdolls advertised a nonexistent 0 value; t_uiThrottle overclaimed full-redraw skipping. All synced with actual code.
+- PZ.version now matches mod.info (was 1.7.0 vs 1.7.1).
+
+### Added
+- **Horde virtualization [E]** (opt-in, SP only): 60+ tiles, same Z, scene-culled, no target/thump/floor/eat-body; activates above 650 real zombies, hard floor 550, batch 3, scan 180, tick-based cooldowns 45/60/90. Boot-time API probe; rows show "unavailable" when the engine lacks VirtualZombieManager. Auto-paused with Project A-LIFE (ini override alifeAllowVirtualize=1). Never runs on MP clients.
+- Ini keys: virtualizeAbove, virtualizeFloor, alifeAllowVirtualize, adaptiveFpsTrigger.
+- FPS meter UI-clock suspect diagnostic (stats.uiClockSuspect + one-time console warning); adaptiveFpsTrigger=0 escape hatch.
+- tests/v180_test.lua; harness virtualization mock; CI runs v180_test.
+
+### Changed
+- cullDistance values now 60..100 (default 60); legacy values below 60 are clamped on load and on set. Presets updated to 60.
+
+### Removed
+- Dead culling machinery: raycastLOS probe, setUpdateOnlyWhenVisible writes, sound-emitter snapshot pool, A-Life duty-cycle fields.
+
 ## 1.7.1
 
 ### Fixed

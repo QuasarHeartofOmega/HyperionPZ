@@ -249,6 +249,15 @@ function getClimateManager()
         getFogIntensity = function(self) return H.climate.fog end,
     }
 end
+-- v1.8.0: virtualization API mock (existence-only; functional mocks live in v180_test)
+VirtualZombieManager = { instance = {
+    removeZombieFromWorld = function(self, z) return true end,
+    addToReusable = function(self, z) end,
+    reusableZombiesSize = function(self) return 0 end,
+} }
+function addVirtualZombie(x, y) end
+function isClient() return false end
+
 function getPlayer()
     return {
         getX = function(self) return H.player.x end,
