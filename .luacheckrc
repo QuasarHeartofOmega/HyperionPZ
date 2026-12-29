@@ -12,4 +12,6 @@ unused = false
 redefined = false
 shadow = false
 max_line_length = false
-ignore = { "611", "612", "613", "614", "631" }
+-- 512: single-iteration pairs() loops are the intentional Kahlua2-safe
+-- non-empty check idiom (base next may be nil in Build 42).
+ignore = { "512", "611", "612", "613", "614", "631" }

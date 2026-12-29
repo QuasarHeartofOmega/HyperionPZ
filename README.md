@@ -128,7 +128,6 @@ Lua-мод, который выжимает максимум FPS из слабы
     lua5.1 tests/smoke_test.lua
     lua5.1 tests/adaptive_test.lua
     lua5.1 tests/presets_test.lua
-    lua5.1 tests/kahlua_guard_test.lua
     lua5.1 tests/persistence_test.lua
     lua5.1 tests/v140_test.lua
     luacheck 42/media/lua tests

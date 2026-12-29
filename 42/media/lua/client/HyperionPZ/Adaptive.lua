@@ -5,6 +5,18 @@
 HyperionPZ = HyperionPZ or {}
 local PZ = HyperionPZ
 
+local _climateManagerCache = nil
+local _climateManagerChecked = false
+local function getClimateManagerCached()
+    if _climateManagerChecked then return _climateManagerCache end
+    _climateManagerChecked = true
+    if type(getClimateManager) == "function" then
+        local ok, v = pcall(getClimateManager)
+        if ok then _climateManagerCache = v end
+    end
+    return _climateManagerCache
+end
+
 -- ========================================================================
 -- 💖 Для Саши — чтобы даже в самые тяжёлые моменты игра не подвела
 -- ========================================================================
@@ -192,11 +204,7 @@ function PZ.adaptiveTriggers()
     for k in pairs(reasons) do reasons[k] = nil end
     if hordeNear() then table.insert(reasons, "r_horde") end
 
-    local cm = nil
-    if type(getClimateManager) == "function" then
-        local ok, v = pcall(getClimateManager)
-        if ok then cm = v end
-    end
+    local cm = getClimateManagerCached()
     if cm then
         if callIf(cm, "getIsThunderStorming") == true then
             table.insert(reasons, "r_storm")

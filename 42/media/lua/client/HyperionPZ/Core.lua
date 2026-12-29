@@ -1103,35 +1103,29 @@ local _textCache = {}
 local _textCacheLang = nil
 local _textCacheGetText = nil  -- store reference to detect replacement
 
+local _cachedGetText = nil
+local _cachedGetTextGen = 0
 function PZ.t(key)
     local lang = PZ.detectLang()
-    local currentGetText = rawget(_G, "getText")
-    -- Invalidate cache when language changes or getText was replaced
-    if lang ~= _textCacheLang or currentGetText ~= _textCacheGetText then
+    if lang ~= _textCacheLang then
         _textCache = {}
         _textCacheLang = lang
-        _textCacheGetText = currentGetText
+        _cachedGetText = rawget(_G, "getText")
+        _cachedGetTextGen = _cachedGetTextGen + 1
     end
     local cached = _textCache[key]
     if cached ~= nil then return cached end
-
     local fullKey = "IGUI_HyperionPZ_" .. key
     local result = nil
-    if type(getText) == "function" then
-        local ok, txt = pcall(getText, fullKey)
-        if ok and type(txt) == "string" and txt ~= "" and txt ~= fullKey then
-            result = txt
-        end
+    if type(_cachedGetText) == "function" then
+        local ok, txt = pcall(_cachedGetText, fullKey)
+        if ok and type(txt) == "string" and txt ~= "" and txt ~= fullKey then result = txt end
     end
     if not result then
         local L = PZ.L and PZ.L[PZ.uiLanguage()]
-        if L and L[key] ~= nil then
-            result = L[key]
-        elseif PZ.L and PZ.L.en and PZ.L.en[key] ~= nil then
-            result = PZ.L.en[key]
-        else
-            result = key
-        end
+        if L and L[key] ~= nil then result = L[key]
+        elseif PZ.L and PZ.L.en and PZ.L.en[key] ~= nil then result = PZ.L.en[key]
+        else result = key end
     end
     _textCache[key] = result
     return result

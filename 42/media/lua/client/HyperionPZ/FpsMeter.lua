@@ -22,14 +22,19 @@ local n, worst, lastMs, lastReport = 0, 0, 0, 0
 local stats = { p50ms = 0, p95ms = 0, p99ms = 0, low1 = 0, worstMs = 0, samples = 0 }
 local msFn = nil
 
+local msFnDirect = nil
 local function nowMs()
     if PZ._frameClockOverride then return PZ._frameClockOverride() end
+    if msFnDirect then return msFnDirect() end
     if msFn == nil then
         if type(getTimestamp) == "function" then msFn = getTimestamp else msFn = false end
     end
     if msFn then
         local ok, v = pcall(msFn)
-        if ok and type(v) == "number" then return v end
+        if ok and type(v) == "number" then
+            msFnDirect = msFn
+            return v
+        end
     end
     return os.time() * 1000
 end

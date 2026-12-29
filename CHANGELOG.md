@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.1
+
+### Fixed
+- Critical string generator bug: Fixed tools/gen_strings.lua escape logic to properly handle quotes and slashes.
+- Translation sync: Added missing v1.7.0 keys to legacy .txt translation files.
+
+### Optimized
+- FpsMeter: Eliminated per-frame pcall overhead in nowMs() by caching direct function reference.
+- Core (PZ.t): Eliminated per-frame rawget overhead by caching getText reference.
+- Adaptive: Eliminated per-second pcall(getClimateManager) overhead by caching the reference.
+
 ## 1.7.0
 
 ### Fixed
