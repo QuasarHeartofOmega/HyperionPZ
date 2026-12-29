@@ -4,7 +4,7 @@
 local H = dofile("tests/harness.lua")
 local check, PZ, store = H.check, H.PZ, H.store
 
-check(PZ.version == "1.8.0", "PZ.version bumped to 1.8.0")
+check(PZ.version == "1.8.1", "PZ.version bumped to 1.8.1")
 
 -- ------------------------------------------- v1.4.2: language + zoom + restart
 PZ.ensureLoaded()

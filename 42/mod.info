@@ -1,6 +1,6 @@
 name=HyperionPZ - FPS Optimizer
 id=HyperionPZ
-version=1.8.0
+version=1.8.1
 description=Performance optimizer for weak PCs and laptops (Build 42.x). 5 presets, 39 settings with RU/EN tooltips, two-stage adaptive mode, horde virtualization [E] (SP only), live FPS/frametime meter, benchmark, auto-apply and one-click restore. Open via main menu button or F8.
 poster=poster.png
 url=https://github.com/QuasarHeartofOmega/HyperionPZ

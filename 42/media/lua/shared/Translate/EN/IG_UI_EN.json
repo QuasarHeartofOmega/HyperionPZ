@@ -133,6 +133,7 @@
     "IGUI_HyperionPZ_benchKeep": "Keep",
     "IGUI_HyperionPZ_benchRevert": "Revert",
     "IGUI_HyperionPZ_benchHint": "Stand still in one spot for a valid comparison.",
+    "IGUI_HyperionPZ_benchNeedGame": "Load a save first: the benchmark measures in-game rendering.",
     "IGUI_HyperionPZ_t_lightingFps": "How many times per second lighting is recalculated (flashlights, headlights, fire shadows). The most expensive setting on weak PCs. 5-10 gives a big FPS boost; light updates a bit steppy but the picture does not get darker or worse.",
     "IGUI_HyperionPZ_t_maxTex": "Limits world texture size (except vehicles). Lower value = less memory and faster loading. 256-512 is enough for standard zoom. Requires game restart.",
     "IGUI_HyperionPZ_t_maxVehTex": "Same for vehicle textures. 256 saves memory, 512 is standard. Requires game restart.",

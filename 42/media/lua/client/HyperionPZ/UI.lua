@@ -466,6 +466,18 @@ function UI:render()
     self.regions = {}
     self.hoverTip = nil
 
+    -- v1.8.1: drive the benchmark from the window render as well (1 s gate).
+    -- OnTick alone never advances phases in the main menu; the window is the
+    -- only place bench progress is visible, so its render is a valid driver.
+    if PZ.benchTick and PZ.bench and PZ.bench.phase ~= "idle" then
+        local bn = os.time()
+        if bn ~= (PZ._benchUiGate or 0) then
+            PZ._benchUiGate = bn
+            local okB, errB = pcall(PZ.benchTick)
+            if not okB then print("[HyperionPZ] bench error: " .. tostring(errB)) end
+        end
+    end
+
     -- Preset buttons FIRST: nothing above this line may throw. On Build 42's
     -- Kahlua2 a nil member call aborts the whole render closure even inside
     -- pcall; when that happens before the buttons' click regions are
@@ -639,6 +651,7 @@ function UI:render()
     if b and b.phase ~= "idle" and b.phase ~= "done" then
         self:drawRect(bx, by2, bw2, bh2, 0.6, 0.2, 0.3, 0.4)
         self:drawTextCentre(PZ.t("benchRunning"), bx + bw2 / 2, by2 + 5, 1, 1, 1, 1, small)
+        self:addRegion(bx, by2, bw2, bh2, "benchCancel", nil, PZ.t("previewCancel"))
     elseif b and b.phase == "done" then
         self:drawRect(bx, by2, 62, bh2, 0.7, 0.2, 0.55, 0.3)
         self:drawTextCentre(PZ.t("benchKeep"), bx + 31, by2 + 5, 1, 1, 1, 1, small)
@@ -815,7 +828,13 @@ function UI:clickRegion(x, y, dir)
         self:setStatus(PZ.t("restored"))
     elseif r.kind == "bench" then
         local name = (PZ.cfg and PZ.cfg.preset) or "ultraperf"
-        if PZ.benchStart(name) then self:setStatus(PZ.t("benchHint")) end
+        local okB, why = PZ.benchStart(name)
+        if okB then self:setStatus(PZ.t("benchHint"))
+        elseif why == "needGame" then self:setStatus(PZ.t("benchNeedGame")) end
+    elseif r.kind == "benchCancel" then
+        PZ.bench.phase = "idle"
+        PZ.bench.report = nil
+        self:setStatus(PZ.t("previewCancel"))
     elseif r.kind == "benchKeep" then
         PZ.bench.phase = "idle" PZ.bench.report = nil
         self:setStatus(PZ.t("saved"))

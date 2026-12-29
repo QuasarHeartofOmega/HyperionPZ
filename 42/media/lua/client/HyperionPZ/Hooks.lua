@@ -116,7 +116,7 @@ function PZ.detectALife()
         end
     end
     if PZ.hasALife then
-        print("[HyperionPZ] Project A-LIFE detected: aggressive entity culling replaced with priority logic culling")
+        print("[HyperionPZ] Project A-LIFE detected: horde virtualization will auto-pause")
     end
 end
 
@@ -192,7 +192,7 @@ Events.OnTick.Add(function()
             if PZ.benchTick then PZ.benchTick() end
         end
     end
-    -- v1.3.0: experimental entity culling (timer-gated, pcall-protected internally)
+    -- v1.8.0: horde virtualization (tick-gated, pcall-protected internally)
     if PZ.entityCullingTick then pcall(PZ.entityCullingTick) end
 end)
 
@@ -200,6 +200,7 @@ if Events.OnMainMenuEnter then
     Events.OnMainMenuEnter.Add(function()
         if PZ.flushDirty then PZ.flushDirty(true) end
         if PZ.debugClose then PZ.debugClose() end
+        if PZ.bench then PZ.bench.phase = "idle" PZ.bench.report = nil end
         PZ.adaptiveReset()
     end)
 end

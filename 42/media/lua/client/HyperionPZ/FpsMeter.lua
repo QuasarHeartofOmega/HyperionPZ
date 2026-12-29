@@ -94,9 +94,23 @@ local function report()
     PZ._frameStats = stats
 end
 
-local function onPreUIDraw()
-    frames = frames + 1
+-- v1.8.1: multi-source frame counting. OnPreUIDraw alone proved unreliable
+-- (builds where the event never fires leave the meter dead). The first source
+-- to fire wins and is the only one counted; world render (OnPostDraw) reflects
+-- true world FPS and is immune to UI FBO throttling. Same-ms dedupe.
+local frameSource = nil
+local lastFrameMs = -1
+local function onFrame(source)
     local t = nowMs()
+    if frameSource == nil then
+        frameSource = source
+        print("[HyperionPZ] frame source: " .. source)
+    elseif source ~= frameSource then
+        return
+    end
+    if t == lastFrameMs then return end
+    lastFrameMs = t
+    frames = frames + 1
     if windowStart == 0 then windowStart = t end
     local dt = t - windowStart
     if dt >= WINDOW_MS then
@@ -107,7 +121,6 @@ local function onPreUIDraw()
         PZ._measuredFPS = ema
         PZ._measuredFrameMs = 1000 / math.max(ema, 0.1)
     end
-
     if lastMs == 0 then lastMs = t lastReport = t return end
     local d = t - lastMs
     lastMs = t
@@ -120,8 +133,26 @@ local function onPreUIDraw()
     if t - lastReport >= 1000 then lastReport = t report() end
 end
 
-if Events and Events.OnPreUIDraw then
-    Events.OnPreUIDraw.Add(onPreUIDraw)
+local function regFrame(name)
+    if Events and Events[name] then
+        Events[name].Add(function() onFrame(name) end)
+    end
+end
+regFrame("OnPostDraw")
+regFrame("OnPreUIDraw")
+regFrame("OnPostUIDraw")
+
+local watchdogT0 = nil
+if Events and Events.OnTick then
+    Events.OnTick.Add(function()
+        if frameSource ~= nil or PZ._noFrameWarned then return end
+        local now = os.time()
+        if watchdogT0 == nil then watchdogT0 = now return end
+        if now - watchdogT0 >= 5 then
+            PZ._noFrameWarned = true
+            print("[HyperionPZ] no render frame events firing; FPS meter unavailable on this build")
+        end
+    end)
 end
 
 function PZ.getMeasuredFPS() return PZ._measuredFPS end

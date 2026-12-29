@@ -155,7 +155,7 @@ local function mkEvent(name)
 end
 Events = {}
 for _, n in ipairs({ "OnKeyPressed", "OnGameBoot", "OnGameStart", "OnTick",
-                     "OnMainMenuEnter", "OnPreUIDraw" }) do
+                     "OnMainMenuEnter", "OnPreUIDraw", "OnPostUIDraw", "OnPostDraw" }) do
     Events[n] = mkEvent(n)
 end
 function H.fire(name, ...)

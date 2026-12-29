@@ -6,7 +6,7 @@ HyperionPZ = HyperionPZ or {}
 -- ========================================================================
 local PZ = HyperionPZ
 
-PZ.version = "1.8.0"
+PZ.version = "1.8.1"
 PZ.configFile = "HyperionPZ.ini"
 
 -- Never hand a nil value to pcall(): on Kahlua2 (Build 42) BaseLib.pcall raises
@@ -1374,6 +1374,9 @@ end
 function PZ.benchStart(name)
     if PZ.bench.phase ~= "idle" then return false end
     if not PZ.presets[name] then return false end
+    -- v1.8.1: benchmark measures in-game rendering; refuse in the main menu
+    -- instead of hanging forever (OnTick does not fire outside a loaded game).
+    if PZ.playerRef == nil or PZ.playerRef() == nil then return false, "needGame" end
     PZ.bench.phase = "baseline"
     PZ.bench.t0 = os.time()
     PZ.bench.preset = name

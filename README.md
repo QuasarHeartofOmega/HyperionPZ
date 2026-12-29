@@ -68,6 +68,8 @@ Lua-мод, который выжимает максимум FPS из слабы
 
 (Linux: `~/Zomboid/mods/HyperionPZ/42/mod.info`). Включите мод, перезапустите игру.
 
+Политика каналов и версий (Stable / Beta / RC / Legacy): `docs/RELEASING.md`. Стабильный релиз помечен **Latest**.
+
 ## Структура
 
     42/

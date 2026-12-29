@@ -148,7 +148,7 @@ for _, pair in ipairs({ { "RU", IG_UI_RU }, { "EN", IG_UI_EN } }) do
     for k in pairs(H.trans[lang]) do
         if txt[k] == nil then bad = bad + 1 end
     end
-    check(n == 166 and bad == 0, lang .. " .json matches .txt (" .. n .. " keys, " .. bad .. " diffs)")
+    check(n == 167 and bad == 0, lang .. " .json matches .txt (" .. n .. " keys, " .. bad .. " diffs)")
 end
 check(hasNonAscii(readFile("42/media/lua/shared/Translate/RU/IG_UI_RU.json")), "RU json contains Cyrillic")
 check(not hasNonAscii(readFile("42/media/lua/shared/Translate/EN/IG_UI_EN.json")), "EN json is ASCII")

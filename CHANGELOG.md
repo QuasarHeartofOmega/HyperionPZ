@@ -1,10 +1,34 @@
 # Changelog
 
+## 1.8.1
+
+### Fixed
+- **Benchmark could run forever.** benchTick was driven only by OnTick, which does
+  not fire in the main menu: starting a benchmark there hung in "baseline" with no
+  escape. The window render now also drives benchTick (1 s gate, pcall-guarded);
+  benchStart refuses without a loaded game ("Load a save first"); the running
+  button is now a Cancel control; returning to the main menu resets the bench.
+- **FPS meter dead on builds where OnPreUIDraw never fires.** The meter now
+  registers on OnPostDraw / OnPreUIDraw / OnPostUIDraw; the first source to fire
+  wins and is the only one counted (world render is immune to UI FBO throttling),
+  with same-millisecond dedupe. A one-time console line reports the live source;
+  a 5 s watchdog prints an honest "meter unavailable" if no source fires.
+- Stale A-Life console message and culling comment updated to virtualization wording.
+
+### Added
+- benchNeedGame translation key (RU/EN, JSON+TXT); tests/v181_test.lua; CI runs it.
+
 ## 1.8.0
 
 ### Fixed
 - **Entity culling was a protected no-op on B42.23.** IsoCell.raycastLOS and IsoZombie.setUpdateOnlyWhenVisible do not exist in the public API; the LOS fallback marked every zombie visible, so nothing was ever culled. Replaced with real horde virtualization (Horde Optimizer method): removeZombieFromWorld -> addToReusable -> addVirtualZombie, with structural delta validation and fatal-disable on any inconsistency.
-- **mod.info and workshop.txt contents were swapped** (empty mod id broke ModStorage folder resolution on 42.23). Files restored to their correct formats.
+- **mod.info and workshop.txt field sets were swapped**: mod.info carried
+  title/tags/visibility (workshop fields) and no `name`/`poster`; workshop.txt
+  carried name/id/poster/url. Builds still ran because the game falls back to the
+  folder name for the mod ID, but metadata was misread and the ModStorage folder
+  depended on the folder name (renaming it lost the config). Both files restored
+  to their correct formats; `id=HyperionPZ` is now explicit and deterministic.
+  Note: an empty `id` in workshop.txt is normal until the first Steam upload.
 - **Stale UI tooltips**: adaptiveDesc described pre-1.5.0 behavior (reflections/puddles, stage 2 puddles off); t_ragdolls advertised a nonexistent 0 value; t_uiThrottle overclaimed full-redraw skipping. All synced with actual code.
 - PZ.version now matches mod.info (was 1.7.0 vs 1.7.1).
 
